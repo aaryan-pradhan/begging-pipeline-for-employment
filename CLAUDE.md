@@ -6,4 +6,4 @@ Local markdown under `.scratch/<feature>/`: the spec is `spec.md`, tickets are `
 
 ### Triage labels
 
-`Status:` takes one of `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
+`Status:` takes one of `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, `done`.
