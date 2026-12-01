@@ -830,7 +830,9 @@ func TestABackupTakesFileNamesLiterally(t *testing.T) {
 	git("commit", "-q", "-m", "Add notes")
 	write(t, w, "cv/CV_Quant1.txt", "notes still being edited\n")
 	for _, name := range []string{"CV_Quant", "CV_Software"} {
-		os.Rename(filepath.Join(w.Profile, "cv", name+".pdf"), filepath.Join(w.Profile, "cv", name+"[1].pdf"))
+		if err := os.Rename(filepath.Join(w.Profile, "cv", name+".pdf"), filepath.Join(w.Profile, "cv", name+"[1].pdf")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if out, code := bpe(w, "setup"); code != 0 {
 		t.Fatalf("setup: got %q (exit %d)", out, code)
