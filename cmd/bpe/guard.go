@@ -13,11 +13,12 @@ import (
 	"strings"
 )
 
-// homePath is a path that only works on one machine: a /Users/<name>/ or
-// /home/<name>/ prefix (not a segment inside a URL or longer path), or one
-// built from the home directory. The [E] and [/] keep this line from
-// matching itself.
-var homePath = regexp.MustCompile(`(^|[^\w.-])/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
+// homePath is a path that only works on one machine: a /Users/<name>,
+// /home/<name> or C:\Users\<name> prefix (not a segment inside a URL or
+// longer path), or one built from the home directory. The bracketed
+// letters keep this line from matching itself.
+var homePath = regexp.MustCompile(`(^|[^\w.-])/(Users|home)/[\w.-]+($|[^\w.-])|[A-Za-z]:[\\/]Users[\\/][\w.-]|` +
+	`os\.UserHomeDir|os\.Getenv\("HOM[E]"\)|\.HomeDi[r]\b|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
 
 // email captures an address's domain, and a ':' and path right after it,
 // which make it an SSH git remote (git@github.com:owner/repo), not an
