@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -407,6 +409,41 @@ func TestProgressMailKeepsTheStartItNames(t *testing.T) {
 	for i, c := range cases {
 		if want := "progress | " + c.start; i >= len(got) || got[i] != want {
 			t.Errorf("%q: got %q, want %q", c.body, append(got, "")[min(i, len(got))], want)
+		}
+	}
+}
+
+func TestAnEditedRuleResortsOnlyUnhandledMail(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 1, "2026-01-10", "Dee Park <dee@startup.example.com>", "Quick question", "Are you free for a call?")
+	s.add(offcampus, 2, "2026-01-10", "Eve Kim <eve@startup.example.com>", "Quick question", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	query(t, w, "UPDATE messages SET handled = 1 WHERE uid = 1 RETURNING uid") // the student dealt with it
+	f, err := os.OpenFile(filepath.Join(w.Profile, "mail-rules.md"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("\n## ack\n- free for a call\n")
+	f.Close()
+	if out, code := bpe(w, "mail", "poll", "--backfill", "offcampus"); out != "offcampus 0\n" || code != 0 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if got := query(t, w, "SELECT uid, class, handled FROM messages ORDER BY uid"); !slices.Equal(got, []string{"1 | human-asks | 1", "2 | ack | 0"}) {
+		t.Fatalf("got %q: the new phrase re-sorts the unhandled mail only", got)
+	}
+}
+
+func TestABadRulesFileStopsThePollBeforeItConnects(t *testing.T) {
+	for _, c := range []struct{ rules, want string }{
+		{"## spam\n- x\n", `error: mail-rules.md line 1: no section "spam"; the sections are ack, ack subjects, `},
+		{"## bounce\n- (unclosed\n", "error: mail-rules.md line 2: error parsing regexp: missing closing ): `(unclosed`\n"},
+	} {
+		w := exampleWorld(t)
+		s := newFakeIMAP(t, &w)
+		os.WriteFile(filepath.Join(w.Profile, "mail-rules.md"), []byte(c.rules), 0o644)
+		if out, code := bpe(w, "mail", "poll"); !strings.HasPrefix(out, c.want) || code != 1 || len(s.commands()) > 0 {
+			t.Errorf("got %q (exit %d, %d commands), want %q", out, code, len(s.commands()), c.want)
 		}
 	}
 }
