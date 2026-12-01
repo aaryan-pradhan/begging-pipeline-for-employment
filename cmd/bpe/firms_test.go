@@ -30,6 +30,7 @@ Prose above the first section is fine.
 - Brightwater: a friend refers me; no other route
 
 ## aliases
+- Harbor: KLHT
 - KLHT: KL Harbor Trust
 - K L Harbor: KL Harbor Trust
 
@@ -63,7 +64,7 @@ func TestFirmListsGiveStateAndReason(t *testing.T) {
 
 func TestOneFirmWrittenManyWaysIsOneFirm(t *testing.T) {
 	w := firmsWorld(t)
-	for _, name := range []string{"KLHT", "K L Harbor", "KL HarborTrust", "KLHarbor Trust", "kl harbor trust"} {
+	for _, name := range []string{"KLHT", "K L Harbor", "Harbor", "KL HarborTrust", "KLHarbor Trust", "kl harbor trust"} {
 		firmIs(t, w, name, "B: quant role branch-restricted")
 	}
 	firmIs(t, w, "Example Capital Pvt. Ltd.", "closed: rejected twice off-campus")

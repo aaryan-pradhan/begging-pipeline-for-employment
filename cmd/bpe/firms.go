@@ -37,17 +37,27 @@ var (
 		"inc": true, "co": true, "india": true, "group": true, "and": true}
 )
 
-// words is a firm name's lowercase words minus stopwords, as the words of
-// the name it is an alias of when it is one.
-func (s firmSets) words(name string) []string {
+// rawWords is a firm name's lowercase words minus stopwords.
+func rawWords(name string) []string {
 	var ws []string
 	for _, x := range strings.Fields(notFirmChar.ReplaceAllString(strings.ToLower(name), " ")) {
 		if !firmStopwords[x] {
 			ws = append(ws, x)
 		}
 	}
-	if a, ok := s.aliases[strings.Join(ws, "")]; ok {
-		return a
+	return ws
+}
+
+// words is a firm name's words, as the words of the name it is an alias of
+// when it is one, following an alias of an alias.
+func (s firmSets) words(name string) []string {
+	ws := rawWords(name)
+	for range s.aliases { // at most one hop per alias, so a loop of aliases ends
+		a, ok := s.aliases[strings.Join(ws, "")]
+		if !ok {
+			break
+		}
+		ws = a
 	}
 	return ws
 }
@@ -56,10 +66,12 @@ func (s firmSets) words(name string) []string {
 var genericFirst = map[string]bool{"general": true, "global": true, "capital": true, "first": true, "united": true,
 	"national": true, "international": true, "american": true, "indian": true, "quant": true}
 
-// same says whether two names are one firm: equal keys, one name's words a
-// prefix of the other's ("Graviton" and "Graviton Research Capital"), or a
-// shared first word of 5+ letters that isn't generic ("Edelweiss Tokyo" and
-// "Edelweiss Global Markets").
+// same says whether two names are one firm: equal keys (the words joined,
+// so "KL HarborTrust" is "KLHarbor Trust"), one name's words a prefix of
+// the other's ("Quillon" and "Quillon Research Capital"), or a shared first
+// word of 5+ letters that isn't generic ("Brightwater Tokyo" and
+// "Brightwater Global Markets").
+// ponytail: the first-word rule also joins sister firms of one group; list the group's word in genericFirst if that bites.
 func (s firmSets) same(a, b string) bool {
 	wa, wb := s.words(a), s.words(b)
 	if len(wa) == 0 || len(wb) == 0 {
@@ -69,10 +81,6 @@ func (s firmSets) same(a, b string) bool {
 	return strings.Join(wa, "") == strings.Join(wb, "") || slices.Equal(wa[:n], wb[:n]) ||
 		wa[0] == wb[0] && utf8.RuneCountInString(wa[0]) >= 5 && !genericFirst[wa[0]]
 }
-
-// key is a firm's key: its words joined, so "JP MorganChase" and
-// "JPMorgan Chase" are one key.
-func (s firmSets) key(name string) string { return strings.Join(s.words(name), "") }
 
 // firmSections maps each firms.md section heading to its list.
 var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "special", "aliases": "aliases", "last year": "last"}
@@ -118,8 +126,8 @@ func loadFirmSets(w world) (firmSets, error) {
 		}
 		s.lists[section] = append(s.lists[section], listed{strings.TrimSpace(name), strings.TrimSpace(why)})
 	}
-	for _, a := range s.lists["aliases"] { // after reading them all, so an alias never names an alias
-		s.aliases[s.key(a.name)] = s.words(a.why)
+	for _, a := range s.lists["aliases"] { // raw words, so the order of the lines doesn't matter
+		s.aliases[strings.Join(rawWords(a.name), "")] = rawWords(a.why)
 	}
 	apps, err := store.Applications(filepath.Join(w.Profile, "bpe.db"))
 	if err != nil {
