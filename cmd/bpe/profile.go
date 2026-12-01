@@ -14,22 +14,30 @@ import (
 	"strings"
 )
 
-var errNoDetails = errors.New("no details.toml in profile/; copy it from example-profile/")
+// readProfileFile reads one file of the profile, saying plainly when it
+// is missing or can't be read.
+func readProfileFile(profile, name string) ([]byte, error) {
+	b, err := os.ReadFile(filepath.Join(profile, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.New("profile/" + name + " is missing; copy it from example-profile/ and fill it in")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s can't be read: %w", name, err)
+	}
+	return b, nil
+}
 
 // details reads profile/details.toml into a map from field to value, where
 // a field under [section] is "section.field".
 // ponytail: a TOML subset (key = "string", key = 'literal', bare values,
 // [section], # comments); add arrays or multi-line strings when a field needs one.
 func details(profile string) (map[string]string, error) {
-	b, err := os.ReadFile(filepath.Join(profile, "details.toml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errNoDetails
-	}
+	b, err := readProfileFile(profile, "details.toml")
 	if err != nil {
-		return nil, fmt.Errorf("details.toml can't be read: %w", err)
+		return nil, err
 	}
 	m, section := map[string]string{}, ""
-	for i, line := range strings.Split(string(b), "\n") {
+	for i, line := range strings.Split(strings.TrimPrefix(string(b), "\ufeff"), "\n") { // a BOM from Notepad
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' {
 			continue
@@ -93,8 +101,6 @@ func get(profile, field string) string {
 // saved is one line of answers.md: "- <question>: <answer>".
 type saved struct{ question, answer string }
 
-var errNoAnswers = errors.New("no answers.md in profile/; copy it from example-profile/")
-
 // parseAnswer reads one line of answers.md. Lines that don't start with
 // "- " (headings, comments) are not answers.
 func parseAnswer(line string) (saved, bool) {
@@ -104,9 +110,9 @@ func parseAnswer(line string) (saved, bool) {
 
 // answers reads every saved answer from profile/answers.md.
 func answers(profile string) ([]saved, error) {
-	b, err := os.ReadFile(filepath.Join(profile, "answers.md"))
+	b, err := readProfileFile(profile, "answers.md")
 	if err != nil {
-		return nil, errNoAnswers
+		return nil, err
 	}
 	var s []saved
 	for _, line := range strings.Split(string(b), "\n") {
@@ -142,13 +148,23 @@ var newlines = regexp.MustCompile(`\s*\n\s*`)
 // of an existing answer to the same question (ignoring case) in place.
 func addAnswer(profile, question, ans string) string {
 	q, a := strings.TrimSpace(newlines.ReplaceAllString(question, " ")), strings.TrimSpace(newlines.ReplaceAllString(ans, " "))
+	if q == "" || a == "" {
+		return "error: a question and an answer are both needed"
+	}
 	if strings.Contains(q, ": ") {
 		return `error: a question can't contain ": "`
 	}
-	path := filepath.Join(profile, "answers.md")
-	b, err := os.ReadFile(path)
+	b, err := readProfileFile(profile, "answers.md")
 	if err != nil {
-		return "error: " + errNoAnswers.Error()
+		return "error: " + err.Error()
+	}
+	path := filepath.Join(profile, "answers.md")
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // keep a symlinked answers.md a symlink
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "error: " + err.Error()
 	}
 	var lines []string
 	if text := strings.TrimSuffix(string(b), "\n"); text != "" {
@@ -165,7 +181,7 @@ func addAnswer(profile, question, ans string) string {
 		lines[i] = line
 	}
 	// Write a copy, then swap it in, so a crash mid-write can't empty the file.
-	if err := os.WriteFile(path+".tmp", []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(path+".tmp", []byte(strings.Join(lines, "\n")+"\n"), fi.Mode().Perm()); err != nil {
 		return "error: " + err.Error()
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {
@@ -232,11 +248,18 @@ const (
 	noCVs       = "error: no CV PDFs in profile/cv/"
 )
 
-// cvs lists the CV PDFs in profile/cv/ (.pdf in any case); each one's
-// text goes beside it.
+// cvs lists the CV PDFs in profile/cv/ (.pdf in any case, skipping
+// hidden files like macOS's ._ copies); each one's text goes beside it.
 func cvs(profile string) []string {
-	files, _ := filepath.Glob(filepath.Join(profile, "cv", "*"))
-	return slices.DeleteFunc(files, func(f string) bool { return !strings.EqualFold(filepath.Ext(f), ".pdf") })
+	dir := filepath.Join(profile, "cv")
+	entries, _ := os.ReadDir(dir)
+	var pdfs []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
+			pdfs = append(pdfs, filepath.Join(dir, e.Name()))
+		}
+	}
+	return pdfs
 }
 
 // textOf is where a CV PDF's extracted text lives.
@@ -257,7 +280,8 @@ func setup(w world) string {
 		txt := textOf(pdf)
 		rel, _ := filepath.Rel(w.Profile, txt)
 		if b, err := exec.Command(w.Pdftotext, "-layout", pdf, txt).CombinedOutput(); err != nil {
-			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+strings.TrimSpace(string(b)+" "+err.Error()))
+			os.Remove(txt) // never leave an older CV's text behind
+			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+newlines.ReplaceAllString(strings.TrimSpace(string(b)+" "+err.Error()), " "))
 		} else {
 			done = append(done, "extracted: "+filepath.ToSlash(rel))
 		}
@@ -276,7 +300,7 @@ var (
 // KEY=value per line, as a shell env file has them (# comments, an
 // optional "export ", values optionally in quotes).
 func secrets(profile string) (map[string]string, error) {
-	b, err := os.ReadFile(filepath.Join(profile, "secrets.env"))
+	b, err := readProfileFile(profile, "secrets.env")
 	if err != nil {
 		return nil, err
 	}
@@ -305,41 +329,43 @@ func setupProblems(w world) []string {
 	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
 		return append(p, "error: no profile/ folder; copy example-profile/ to profile/ and fill it in")
 	}
+	unread := map[string]bool{}
 	for _, f := range []string{"details.toml", "answers.md", "stories.md", "lessons.md", "firms.md", "secrets.env"} {
-		if _, err := os.Stat(filepath.Join(w.Profile, f)); err != nil {
-			p = append(p, "error: profile/"+f+" is missing; copy it from example-profile/ and fill it in")
+		if _, err := readProfileFile(w.Profile, f); err != nil {
+			p, unread[f] = append(p, "error: "+err.Error()), true
 		}
 	}
-	if d, err := details(w.Profile); err == nil {
-		for _, f := range required {
-			if v, ok := d[f]; !ok {
-				p = append(p, "error: details.toml: "+f+" is missing")
+	missingOrEmpty := func(file string, m map[string]string, keys []string) {
+		for _, k := range keys {
+			if v, ok := m[k]; !ok {
+				p = append(p, "error: "+file+": "+k+" is missing")
 			} else if v == "" {
-				p = append(p, "error: details.toml: "+f+" is empty")
+				p = append(p, "error: "+file+": "+k+" is empty")
 			}
 		}
-	} else if !errors.Is(err, errNoDetails) {
-		p = append(p, "error: "+err.Error())
+	}
+	if !unread["details.toml"] {
+		if d, err := details(w.Profile); err != nil {
+			p = append(p, "error: "+err.Error())
+		} else {
+			missingOrEmpty("details.toml", d, required)
+		}
 	}
 	pdfs := cvs(w.Profile)
 	if len(pdfs) == 0 {
 		p = append(p, noCVs)
 	}
 	for _, pdf := range pdfs {
-		if _, err := os.Stat(textOf(pdf)); err != nil {
+		fi, err := os.Stat(textOf(pdf))
+		if err != nil {
 			p = append(p, "error: cv/"+filepath.Base(pdf)+" has no extracted text; run bpe setup")
+		} else if pi, err := os.Stat(pdf); err == nil && fi.ModTime().Before(pi.ModTime()) {
+			p = append(p, "error: cv/"+filepath.Base(pdf)+" changed since its text was extracted; run bpe setup")
 		}
 	}
-	if s, err := secrets(w.Profile); err == nil {
-		for _, k := range secretKeys {
-			if v, ok := s[k]; !ok {
-				p = append(p, "error: secrets.env: "+k+" is missing")
-			} else if v == "" {
-				p = append(p, "error: secrets.env: "+k+" is empty")
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		p = append(p, "error: secrets.env can't be read: "+err.Error())
+	if !unread["secrets.env"] {
+		s, _ := secrets(w.Profile)
+		missingOrEmpty("secrets.env", s, secretKeys)
 	}
 	return p
 }

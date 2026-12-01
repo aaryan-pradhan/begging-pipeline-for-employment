@@ -209,8 +209,9 @@ func TestSetupWithoutPdftotextSaysHowToInstallIt(t *testing.T) {
 	}
 }
 
-func TestCheckPassesOnACopyOfTheExampleProfile(t *testing.T) {
+func TestCheckPassesOnACopyOfTheExampleProfileAfterSetup(t *testing.T) {
 	w := exampleWorld(t)
+	bpe(w, "setup")
 	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
 		t.Fatalf("got %q (exit %d), want ok (exit 0)", out, code)
 	}
@@ -232,6 +233,11 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			`error: details.toml line 1: want field = "value"`},
 		{"unreadable details.toml", func(t *testing.T, w *world) { os.Chmod(filepath.Join(w.Profile, "details.toml"), 0) },
 			"error: details.toml can't be read: open " + "PROFILE/details.toml: permission denied"},
+		{"CV changed after setup", func(t *testing.T, w *world) {
+			os.Chtimes(filepath.Join(w.Profile, "cv", "CV_Quant.txt"), time.Time{}, time.Now().Add(-time.Hour))
+		}, "error: cv/CV_Quant.pdf changed since its text was extracted; run bpe setup"},
+		{"unreadable answers.md", func(t *testing.T, w *world) { os.Chmod(filepath.Join(w.Profile, "answers.md"), 0) },
+			"error: answers.md can't be read: open PROFILE/answers.md: permission denied"},
 		{"empty secret", func(t *testing.T, w *world) {
 			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_CAMPUS=\"\"\nMAIL_PASSWORD_PLACEMENT=x\n")
 		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is empty"},
@@ -250,6 +256,7 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := exampleWorld(t)
+			bpe(w, "setup")
 			c.spoil(t, &w)
 			out, code := bpe(w, "check")
 			c.want = strings.ReplaceAll(c.want, "PROFILE", w.Profile)
@@ -281,6 +288,7 @@ func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
 	w := exampleWorld(t)
 	b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
 	write(t, w, "details.toml", strings.Replace(string(b), "[emails]", "[emails] # my three accounts", 1))
+	bpe(w, "setup")
 	write(t, w, "secrets.env", "export MAIL_PASSWORD_OFFCAMPUS='x'\nMAIL_PASSWORD_CAMPUS=\"x\"\nMAIL_PASSWORD_PLACEMENT=x\n")
 	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.edu\n" {
 		t.Fatalf("get: got %q", out)
@@ -290,13 +298,13 @@ func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
 	}
 }
 
-func TestSetupTakesUpperCasePDFNames(t *testing.T) {
+func TestSetupTakesUpperCasePDFsAndSkipsOtherFiles(t *testing.T) {
 	w := exampleWorld(t)
 	cv := filepath.Join(w.Profile, "cv")
 	os.Remove(filepath.Join(cv, "CV_Software.pdf"))
-	os.Remove(filepath.Join(cv, "CV_Software.txt"))
 	os.Rename(filepath.Join(cv, "CV_Quant.pdf"), filepath.Join(cv, "CV_Quant.PDF"))
-	os.Remove(filepath.Join(cv, "CV_Quant.txt"))
+	os.WriteFile(filepath.Join(cv, "._CV_Quant.pdf"), []byte("macOS metadata"), 0o644)
+	os.Mkdir(filepath.Join(cv, "old.pdf"), 0o755)
 	if out, _ := bpe(w, "setup"); out != "extracted: cv/CV_Quant.txt\n" {
 		t.Fatalf("got %q", out)
 	}
@@ -307,10 +315,28 @@ func TestAnswerToAnEmptyTopicOrIntoAnEmptyFile(t *testing.T) {
 	if out, code := bpe(w, "answer", " "); out != "error: no answer for  \n" || code != 1 {
 		t.Fatalf("empty topic: got %q (exit %d)", out, code)
 	}
+	path := filepath.Join(w.Profile, "answers.md")
 	write(t, w, "answers.md", "")
+	os.Chmod(path, 0o600)
 	bpe(w, "answer", "add", "Q", "A")
-	if b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md")); string(b) != "- Q: A\n" {
+	if b, _ := os.ReadFile(path); string(b) != "- Q: A\n" {
 		t.Fatalf("answers.md is %q", b)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("answers.md mode is %v, want it kept at 0600", fi.Mode().Perm())
+	}
+	for _, qa := range [][2]string{{"", "x"}, {"Notice period", " \n"}} {
+		if out, code := bpe(w, "answer", "add", qa[0], qa[1]); out != "error: a question and an answer are both needed\n" || code != 1 {
+			t.Fatalf("add %q: got %q (exit %d)", qa, out, code)
+		}
+	}
+}
+
+func TestGetReadsDetailsSavedWithAByteOrderMark(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "details.toml", "\ufeffname = \"Asha Rao\"\n")
+	if out, _ := bpe(w, "get", "name"); out != "Asha Rao\n" {
+		t.Fatalf("got %q", out)
 	}
 }
 

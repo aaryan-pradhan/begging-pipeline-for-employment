@@ -1,11 +1,0 @@
-Asha Rao | 00EX00000
-B.Tech. (Hons.) Computer Science and Engineering, IIT Kharagpur | CGPA 8.42
-asha.rao@example.com | +91 00000 00001
-
-PROJECTS
-Market making bot: positive PnL on 30 synthetic trading days.
-Option pricer: Black-Scholes and binomial models in Python.
-
-SKILLS
-Python, C++, probability, statistics
-
