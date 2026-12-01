@@ -101,7 +101,8 @@ func guards(dir string) []string {
 // apart from tests.
 const storeDir = "store"
 
-// sqlCalls are the database/sql methods that run SQL.
+// sqlCalls are the database/sql methods that run SQL. Each takes the
+// query, so a call without arguments, such as url.URL.Query(), is not one.
 var sqlCalls = map[string]bool{
 	"Exec": true, "ExecContext": true, "Query": true, "QueryContext": true,
 	"QueryRow": true, "QueryRowContext": true, "Prepare": true, "PrepareContext": true,
@@ -126,7 +127,8 @@ func sqlLines(src []byte) []int {
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if c, ok := n.(*ast.CallExpr); ok {
-			if s, ok := c.Fun.(*ast.SelectorExpr); ok && sqlCalls[s.Sel.Name] {
+			// ponytail: by name, so a non-SQL Query(x) with an argument is flagged too; go/types if that bites.
+			if s, ok := c.Fun.(*ast.SelectorExpr); ok && sqlCalls[s.Sel.Name] && len(c.Args) > 0 {
 				lines = append(lines, fset.Position(c.Pos()).Line)
 			}
 		}

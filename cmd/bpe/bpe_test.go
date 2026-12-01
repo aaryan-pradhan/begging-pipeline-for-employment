@@ -466,7 +466,7 @@ func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
 		"app/imports.go":  "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
 		"app/driver.go":   "package app\n\nimport _ \"modernc.org/sqlite\"\n",
 		"app/runs.go":     "package app\n\nfunc F(db interface{ QueryRow(string) any }) {\n\tdb.QueryRow(\"SELECT 1\")\n}\n",
-		"app/clean.go":    "package app\n\nimport \"os/exec\"\n\nfunc G() { exec.Command(\"ls\").Run() }\n",
+		"app/clean.go":    "package app\n\nimport (\n\t\"net/url\"\n\t\"os/exec\"\n)\n\nfunc G(u *url.URL) { exec.Command(\"ls\").Run(); u.Query() }\n",
 		"app/app_test.go": "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n", // a test may check what landed
 	})
 	out, code := bpe(w, "check")
