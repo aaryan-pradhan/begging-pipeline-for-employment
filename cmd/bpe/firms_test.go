@@ -140,6 +140,36 @@ func TestFirmNeedsAPlacementDay(t *testing.T) {
 	}
 }
 
+func TestFirmsListsEveryKnownFirmInAState(t *testing.T) {
+	w := firmsWorld(t)
+	campusApp(t, w, "Graviton Research", "QR", "submitted", "")
+	for state, want := range map[string]string{
+		"B":         "General Atlantic\nIntel\nJane Street\nJP Morgan Chase\n", // Graviton has left B for campus
+		"campus":    "Graviton Research\n",
+		"closed":    "Example Capital\n",
+		"special":   "Squarepoint\n",
+		"protected": "Futures First\n",
+		"C":         "Astera Labs\n",
+	} {
+		if out, code := bpe(w, "firms", state); out != want || code != 0 {
+			t.Errorf("bpe firms %s: got %q (exit %d), want %q (exit 0)", state, out, code, want)
+		}
+	}
+	if out, code := bpe(w, "firms", "A"); out != "error: no state A; want special, closed, campus, B, protected or C\n" || code != 1 {
+		t.Errorf("bpe firms A: got %q (exit %d), want an unknown-state error (exit 1)", out, code)
+	}
+}
+
+func TestFirmVerbsRefuseWithoutAProfile(t *testing.T) {
+	w := firmsWorld(t)
+	w.Profile = filepath.Join(w.Profile, "profile")
+	for _, args := range [][]string{{"firm", "Acme"}, {"firms", "B"}} {
+		if out, code := bpe(w, args...); out != "error: no profile/ folder here; run bpe from the project folder\n" || code != 1 {
+			t.Errorf("bpe %v: got %q (exit %d), want the no-profile error (exit 1)", args, out, code)
+		}
+	}
+}
+
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {
 	w := firmsWorld(t)
 	write(t, w, "firms.md", "## priority\n- Acme Labs: hires every year\n")

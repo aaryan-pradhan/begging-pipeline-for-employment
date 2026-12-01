@@ -78,6 +78,9 @@ var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "s
 // loadFirmSets reads the firm lists file, the placement day and the
 // store's applications.
 func loadFirmSets(w world) (firmSets, error) {
+	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
+		return firmSets{}, errors.New("no profile/ folder here; run bpe from the project folder")
+	}
 	d, err := details(w.Profile)
 	if err != nil {
 		return firmSets{}, err
@@ -165,13 +168,37 @@ func (s firmSets) state(name string) (string, string) {
 
 // firm prints one firm's state: bpe firm <name>.
 func firm(w world, name string) string {
-	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
-		return "error: no profile/ folder here; run bpe from the project folder"
-	}
 	s, err := loadFirmSets(w)
 	if err != nil {
 		return "error: " + err.Error()
 	}
 	st, why := s.state(name)
 	return st + ": " + why
+}
+
+// firms lists every known firm in one state, one per line: bpe firms <state>.
+// A firm known under several names is listed once, under its first.
+func firms(w world, state string) string {
+	if !slices.Contains([]string{"special", "closed", "campus", "B", "protected", "C"}, state) {
+		return "error: no state " + state + "; want special, closed, campus, B, protected or C"
+	}
+	s, err := loadFirmSets(w)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	var known, in []string
+	for _, l := range []string{"special", "closed", "campus", "B", "last"} {
+		for _, f := range s.lists[l] {
+			if !slices.ContainsFunc(known, func(k string) bool { return s.same(k, f.name) }) {
+				known = append(known, f.name)
+			}
+		}
+	}
+	for _, f := range known {
+		if st, _ := s.state(f); st == state {
+			in = append(in, f)
+		}
+	}
+	slices.SortFunc(in, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return strings.Join(in, "\n")
 }
