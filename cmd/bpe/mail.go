@@ -9,6 +9,7 @@ import (
 	"fmt"
 	stdhtml "html"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -52,8 +53,9 @@ func mailPoll(w world, args []string) string {
 	accounts := args
 	if len(accounts) == 0 {
 		var seen []string
-		for _, a := range []string{"offcampus", "campus", "placement"} {
-			if addr := d["emails."+a]; addr != "" && !slices.Contains(seen, addr) { // one address doing two jobs is one mailbox
+		for _, k := range slices.Sorted(maps.Keys(d)) {
+			a, ok := strings.CutPrefix(k, "emails.")
+			if addr := d[k]; ok && addr != "" && !slices.Contains(seen, addr) { // one address doing two jobs is one mailbox
 				seen = append(seen, addr)
 				accounts = append(accounts, a)
 			}
@@ -261,11 +263,13 @@ func imapQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
-// mailText is a mail's body as one line of text: its plain-text part,
-// else its HTML part with the tags stripped.
-type mailText struct {
-	sender, subject, messageID, inReplyTo, body string
-	date                                        time.Time // zero when the mail has no readable Date
+// parsedMail is one mail's headers and text: its plain-text part, else
+// its HTML part with the tags stripped.
+type parsedMail struct {
+	sender, subject, messageID, inReplyTo string
+	text                                  string    // with its lines, so a quoted header stays one line
+	body                                  string    // text as one line
+	date                                  time.Time // zero when the mail has no readable Date
 }
 
 var (
@@ -274,10 +278,10 @@ var (
 )
 
 // parseMail reads one raw mail.
-func parseMail(raw string) mailText {
+func parseMail(raw string) parsedMail {
 	msg, err := mail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
-		return mailText{}
+		return parsedMail{}
 	}
 	h := func(k string) string {
 		v := msg.Header.Get(k)
@@ -286,13 +290,13 @@ func parseMail(raw string) mailText {
 		}
 		return strings.Join(strings.Fields(v), " ")
 	}
-	m := mailText{sender: h("From"), subject: h("Subject"), messageID: h("Message-ID"), inReplyTo: h("In-Reply-To")}
+	m := parsedMail{sender: h("From"), subject: h("Subject"), messageID: h("Message-ID"), inReplyTo: h("In-Reply-To")}
 	m.date, _ = msg.Header.Date()
 	plain, html := bodyParts(msg.Header.Get("Content-Type"), msg.Header.Get("Content-Transfer-Encoding"), msg.Body)
 	if plain == "" {
 		plain = stdhtml.UnescapeString(tags.ReplaceAllString(html, " "))
 	}
-	m.body = strings.Join(strings.Fields(plain), " ")
+	m.text, m.body = plain, strings.Join(strings.Fields(plain), " ")
 	return m
 }
 
@@ -364,7 +368,7 @@ func (srt *sorter) ingest(raw string) store.Message {
 		msg.Date, sent = m.date.UTC().Format(time.RFC3339), m.date
 	}
 	if msg.Class == "progress" {
-		msg.Start = when(m.subject+"\n"+m.body, sent, srt.loc)
+		msg.Start = when(m.subject+"\n"+m.text, sent, srt.loc)
 	}
 	return msg
 }

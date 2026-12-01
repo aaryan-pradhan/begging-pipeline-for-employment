@@ -234,8 +234,9 @@ var (
 	timeRe = regexp.MustCompile(`(?i)^,?\s*(?:at |@ ?|from )?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?`)
 	// zoneRe is a named zone after the time. Upper case only: "ist" is no zone.
 	zoneRe = regexp.MustCompile(`^\s*\(?(UTC|GMT|HKT|SGT|BST|CET|EST|EDT|IST)\b`)
-	// quotedRe is a forwarded or quoted mail's own date line, which names no new date.
-	quotedRe = regexp.MustCompile(`(?i)\b(?:date|sent):[^\n]*?\d{1,2}:\d{2}|\bon [^\n]{0,80}? wrote:`)
+	// quotedRe is a forwarded mail's header block, From line first, or a
+	// quoted reply's "On ... wrote:" line: their dates name no start.
+	quotedRe = regexp.MustCompile(`(?im)^[ \t>]*from:.*\n(?:[ \t>]*(?:date|sent|to|cc|subject):.*\n?)+|^[ \t>]*on .{0,80}wrote:.*$`)
 	zones    = map[string]int{"UTC": 0, "GMT": 0, "HKT": 480, "SGT": 480, "BST": 60, "CET": 60, "EST": -300, "EDT": -240, "IST": 330}
 )
 

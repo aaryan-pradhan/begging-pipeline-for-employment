@@ -395,7 +395,11 @@ func TestProgressMailKeepsTheStartItNames(t *testing.T) {
 		{"2026-11-17", "The link expires on 19 November 2026 03:00 UTC.", "2026-11-19T08:30"},
 		{"2026-11-17", "Your slot: Nov 20, 2026 at 11:00 PM GMT", "2026-11-21T04:30"},
 		{"2026-11-17", "Starts 20 Nov 2026 5:00 PM IST sharp.", "2026-11-20T17:00"},
-		{"2026-11-17", "---------- Forwarded message --------- Date: Fri, 6 Nov 2026 at 18:54 Test start: 20-Nov-2026, 05:00 PM IST", "2026-11-20T17:00"},
+		{"2026-11-17", "---------- Forwarded message ---------\nFrom: Acme Talent <talent@acme.example.com>\nDate: Fri, 6 Nov 2026 at 18:54\n" +
+			"Subject: Test\nTo: <asha.rao@example.com>\n\nTest start: 20-Nov-2026, 05:00 PM IST", "2026-11-20T17:00"}, // the forwarded header names no start
+		{"2026-11-17", "See you 21 Nov 2026 at 3 pm.\n\nOn Fri, 6 Nov 2026 at 18:54, Ann <ann@acme.example.com> wrote:\n> Hi", "2026-11-21T15:00"},
+		{"2026-11-17", "Interview Date: 5 Dec 2026 at 10:00 AM IST", "2026-12-05T10:00"}, // an invite's own Date line is no header
+		{"2026-11-17", "Round 2\nDate: 5 Dec 2026, 10:00 AM\nVenue: online", "2026-12-05T10:00"},
 		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"}, // no year, more than 30 days back: next year
 		{"2026-11-17", "The window opens 25 Nov 2026.", "2026-11-25"},
 		{"2026-11-17", "Results by 30 Nov. The test is on 21 Nov 2026 at 10:00 am.", "2026-11-21T10:00"},
@@ -470,5 +474,16 @@ func TestEachMailNamesAtMostOneLoggedFirm(t *testing.T) {
 		if i >= len(got) || got[i] != c.firm {
 			t.Errorf("%q / %q: got firm %q, want %q", c.from, c.subject, append(got, "")[min(i, len(got))], c.firm)
 		}
+	}
+}
+
+func TestPollWithNoAccountTakesEveryProfileAddress(t *testing.T) {
+	w := exampleWorld(t)
+	newFakeIMAP(t, &w)
+	p := filepath.Join(w.Profile, "details.toml")
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.Replace(string(b), "[links]", "alumni = \"asha.rao@alumni.example.org\"\n\n[links]", 1)), 0o644)
+	if out, _ := bpe(w, "mail", "poll"); !strings.Contains(out, "error: alumni: no emails.alumni in details.toml or no MAIL_PASSWORD_ALUMNI in secrets.env\n") {
+		t.Fatalf("got %q: want the fourth [emails] address polled too", out)
 	}
 }
