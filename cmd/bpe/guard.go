@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -104,7 +103,7 @@ func guards(dir string) []string {
 			}
 		}
 		// A test may query the database to check what landed there.
-		if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") && path.Dir(f) != storeDir {
+		if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") && !strings.HasPrefix(f, storeDir+"/") {
 			for _, n := range sqlLines(b) {
 				fails = append(fails, fmt.Sprintf("error: %s:%d: SQL outside the store", f, n))
 			}
@@ -113,8 +112,8 @@ func guards(dir string) []string {
 	return fails
 }
 
-// storeDir is the one package that may import the SQL driver or run SQL,
-// apart from tests.
+// storeDir is the one folder whose packages may import the SQL driver or
+// run SQL, apart from tests.
 const storeDir = "store"
 
 // sqlCalls are the database/sql methods that run SQL. Each takes the
