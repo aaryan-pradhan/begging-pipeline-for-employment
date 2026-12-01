@@ -86,19 +86,27 @@ func get(profile, field string) string {
 }
 
 // saved is one line of answers.md: "- <question>: <answer>".
-type saved struct{ q, a string }
+type saved struct{ question, answer string }
 
-// answers reads every saved answer from profile/answers.md. Lines that
-// don't start with "- " (headings, comments) are not answers.
+var errNoAnswers = errors.New("no answers.md in profile/; copy it from example-profile/")
+
+// parseAnswer reads one line of answers.md. Lines that don't start with
+// "- " (headings, comments) are not answers.
+func parseAnswer(line string) (saved, bool) {
+	q, a, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": ")
+	return saved{q, strings.TrimSpace(a)}, ok && strings.HasPrefix(line, "- ")
+}
+
+// answers reads every saved answer from profile/answers.md.
 func answers(profile string) ([]saved, error) {
 	b, err := os.ReadFile(filepath.Join(profile, "answers.md"))
 	if err != nil {
-		return nil, errors.New("no answers.md in profile/; copy it from example-profile/")
+		return nil, errNoAnswers
 	}
 	var s []saved
 	for _, line := range strings.Split(string(b), "\n") {
-		if q, a, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": "); ok && strings.HasPrefix(line, "- ") {
-			s = append(s, saved{q, strings.TrimSpace(a)})
+		if x, ok := parseAnswer(line); ok {
+			s = append(s, x)
 		}
 	}
 	return s, nil
@@ -113,14 +121,14 @@ func answer(profile, topic string) string {
 	}
 	best, t := -1, strings.ToLower(topic)
 	for i, x := range s {
-		if strings.Contains(strings.ToLower(x.q), t) && (best < 0 || len(x.q) < len(s[best].q)) {
+		if strings.Contains(strings.ToLower(x.question), t) && (best < 0 || len(x.question) < len(s[best].question)) {
 			best = i
 		}
 	}
 	if best < 0 {
 		return "error: no answer for " + topic
 	}
-	return "- " + s[best].q + ": " + s[best].a
+	return "- " + s[best].question + ": " + s[best].answer
 }
 
 var newlines = regexp.MustCompile(`\s*\n\s*`)
@@ -135,12 +143,12 @@ func addAnswer(profile, question, ans string) string {
 	path := filepath.Join(profile, "answers.md")
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "error: no answers.md in profile/; copy it from example-profile/"
+		return "error: " + errNoAnswers.Error()
 	}
 	lines, line := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), "- "+q+": "+a
 	i := slices.IndexFunc(lines, func(l string) bool {
-		old, _, ok := strings.Cut(strings.TrimPrefix(l, "- "), ": ")
-		return ok && strings.HasPrefix(l, "- ") && strings.EqualFold(old, q)
+		old, ok := parseAnswer(l)
+		return ok && strings.EqualFold(old.question, q)
 	})
 	if i < 0 {
 		lines = append(lines, line)
@@ -160,13 +168,13 @@ var (
 
 // words is the set of a text's lowercase words, without stopwords.
 func words(s string) map[string]bool {
-	w := map[string]bool{}
+	set := map[string]bool{}
 	for _, x := range wordRE.FindAllString(strings.ToLower(s), -1) {
 		if !stopwords[x] {
-			w[x] = true
+			set[x] = true
 		}
 	}
-	return w
+	return set
 }
 
 // answerMap prints JSON {label: answer|null} for form field labels. A
@@ -179,21 +187,21 @@ func answerMap(profile string, labels []string) string {
 	}
 	m := map[string]*string{}
 	for _, l := range labels {
-		lw, bestCover, bestDiff := words(l), 0.0, 0
+		labelWords, bestCover, bestDiff := words(l), 0.0, 0
 		m[l] = nil
 		for i, x := range s {
-			qw, common := words(x.q), 0
-			if len(qw) == 0 {
+			questionWords, common := words(x.question), 0
+			if len(questionWords) == 0 {
 				continue
 			}
-			for w := range lw {
-				if qw[w] {
+			for word := range labelWords {
+				if questionWords[word] {
 					common++
 				}
 			}
-			cover, diff := float64(common)/float64(len(qw)), len(lw)+len(qw)-2*common
+			cover, diff := float64(common)/float64(len(questionWords)), len(labelWords)+len(questionWords)-2*common
 			if cover >= 0.5 && (m[l] == nil || cover > bestCover || cover == bestCover && diff < bestDiff) {
-				m[l], bestCover, bestDiff = &s[i].a, cover, diff
+				m[l], bestCover, bestDiff = &s[i].answer, cover, diff
 			}
 		}
 	}
@@ -206,7 +214,19 @@ func answerMap(profile string, labels []string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-const noPdftotext = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"
+const (
+	noPdftotext = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"
+	noCVs       = "error: no CV PDFs in profile/cv/"
+)
+
+// cvs lists the CV PDFs in profile/cv/; each one's text goes beside it.
+func cvs(profile string) []string {
+	pdfs, _ := filepath.Glob(filepath.Join(profile, "cv", "*.pdf"))
+	return pdfs
+}
+
+// textOf is where a CV PDF's extracted text lives.
+func textOf(pdf string) string { return strings.TrimSuffix(pdf, ".pdf") + ".txt" }
 
 // setup prepares the profile: it extracts each CV PDF's text with
 // pdftotext into a .txt beside it. Failures print first.
@@ -214,13 +234,13 @@ func setup(w world) string {
 	if _, err := exec.LookPath(w.Pdftotext); err != nil {
 		return noPdftotext
 	}
-	pdfs, _ := filepath.Glob(filepath.Join(w.Profile, "cv", "*.pdf"))
+	pdfs := cvs(w.Profile)
 	if len(pdfs) == 0 {
-		return "error: no CV PDFs in profile/cv/"
+		return noCVs
 	}
 	var fails, done []string
 	for _, pdf := range pdfs {
-		txt := strings.TrimSuffix(pdf, ".pdf") + ".txt"
+		txt := textOf(pdf)
 		rel, _ := filepath.Rel(w.Profile, txt)
 		if b, err := exec.Command(w.Pdftotext, "-layout", pdf, txt).CombinedOutput(); err != nil {
 			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+strings.TrimSpace(string(b)+" "+err.Error()))
@@ -277,15 +297,15 @@ func setupProblems(w world) []string {
 				p = append(p, "error: details.toml: "+f+" is empty")
 			}
 		}
-	} else if err != errNoDetails {
+	} else if !errors.Is(err, errNoDetails) {
 		p = append(p, "error: "+err.Error())
 	}
-	pdfs, _ := filepath.Glob(filepath.Join(w.Profile, "cv", "*.pdf"))
+	pdfs := cvs(w.Profile)
 	if len(pdfs) == 0 {
-		p = append(p, "error: no CV PDFs in profile/cv/")
+		p = append(p, noCVs)
 	}
 	for _, pdf := range pdfs {
-		if _, err := os.Stat(strings.TrimSuffix(pdf, ".pdf") + ".txt"); err != nil {
+		if _, err := os.Stat(textOf(pdf)); err != nil {
 			p = append(p, "error: cv/"+filepath.Base(pdf)+" has no extracted text; run bpe setup")
 		}
 	}
