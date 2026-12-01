@@ -537,3 +537,10 @@ func TestCheckSparesSSHGitRemotes(t *testing.T) {
 		t.Errorf("flagged a git remote: %q", out)
 	}
 }
+
+func TestCheckSparesHomeSegmentsInURLs(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "see https://docs.example.com/home/intro/ and https://example.com/Users/list/\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "absolute home path") {
+		t.Errorf("flagged a URL: %q", out)
+	}
+}
