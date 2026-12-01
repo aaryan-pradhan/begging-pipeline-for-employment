@@ -447,3 +447,28 @@ func TestABadRulesFileStopsThePollBeforeItConnects(t *testing.T) {
 		}
 	}
 }
+
+func TestEachMailNamesAtMostOneLoggedFirm(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	logFirms(t, w, "Acme", "Initech", "Hooli Labs", "Goldman Sachs", "Goldman Sachs AM")
+	cases := []struct{ from, subject, firm string }{
+		{"Ann Lee <ann@mail.example.com>", "Acme interview on Friday", "Acme"},                       // a whole word in the subject
+		{"Bo Chan <bo@hoolilabs.example.com>", "Next round", "Hooli Labs"},                           // a sender-domain label
+		{"Cy Dee <cy@mail.example.com>", "Goldman Sachs AM interview", "Goldman Sachs AM"},           // the hit inside another is dropped
+		{"Dee Park <dee@mail.example.com>", "Acme and Initech coding round", ""},                     // two firms: never a guess
+		{"Eve Kim <eve@mail.example.com>", "Acmes and Initechnology interview", ""},                  // not whole words
+		{"Mail Delivery Subsystem <mailer-daemon@mail.example.com>", "Undeliverable: Acme", ""},      // bounce
+		{"Placement Cell <placement-cell@college.example.org>", "Shortlist for Acme interviews", ""}, // placecom
+	}
+	for i, c := range cases {
+		s.add(offcampus, i+1, "2026-01-10", c.from, c.subject, "See you then.")
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	got := query(t, w, "SELECT firm FROM messages ORDER BY uid")
+	for i, c := range cases {
+		if i >= len(got) || got[i] != c.firm {
+			t.Errorf("%q / %q: got firm %q, want %q", c.from, c.subject, append(got, "")[min(i, len(got))], c.firm)
+		}
+	}
+}
