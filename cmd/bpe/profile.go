@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // readProfileFile reads one file of the profile, saying plainly when it
@@ -55,6 +56,16 @@ func details(profile string) (map[string]string, error) {
 		m[section+strings.TrimSpace(key)] = v
 	}
 	return m, nil
+}
+
+// zone is the student's time zone from details.toml. An empty one is an
+// error, as time.LoadLocation would quietly take it for UTC.
+func zone(d map[string]string) (*time.Location, error) {
+	loc, err := time.LoadLocation(d["timezone"])
+	if err != nil || d["timezone"] == "" {
+		return nil, errors.New("details.toml: timezone must be a zone like Asia/Kolkata")
+	}
+	return loc, nil
 }
 
 // tomlValue reads one value and an optional trailing # comment.

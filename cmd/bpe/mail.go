@@ -58,8 +58,8 @@ func mailPoll(w world, args []string) string {
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
 	srt := sorter{now: w.Now()}
-	if srt.loc, err = time.LoadLocation(d["timezone"]); err != nil {
-		return "error: details.toml: timezone must be a zone like Asia/Kolkata"
+	if srt.loc, err = zone(d); err != nil {
+		return "error: " + err.Error()
 	}
 	if srt.rules, err = loadMailRules(w.Profile); err != nil {
 		return "error: " + err.Error()

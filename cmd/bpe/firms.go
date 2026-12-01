@@ -98,9 +98,9 @@ func loadFirmSets(w world) (firmSets, error) {
 	if _, err := time.Parse(time.DateOnly, d["placement_day"]); err != nil {
 		return firmSets{}, errors.New("details.toml: placement_day must be a date like 2026-12-01")
 	}
-	loc, err := time.LoadLocation(d["timezone"])
+	loc, err := zone(d)
 	if err != nil {
-		return firmSets{}, errors.New("details.toml: timezone must be a zone like Asia/Kolkata")
+		return firmSets{}, err
 	}
 	b, err := readProfileFile(w.Profile, "firms.md")
 	if err != nil {

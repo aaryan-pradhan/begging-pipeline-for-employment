@@ -177,6 +177,14 @@ func TestFirmVerbsRefuseWithoutAProfile(t *testing.T) {
 	}
 }
 
+func TestFirmNeedsATimeZone(t *testing.T) {
+	w := firmsWorld(t)
+	write(t, w, "details.toml", "placement_day = \"2026-12-01\"\n") // no zone must not mean UTC
+	if out, code := bpe(w, "firm", "Lumenara Labs"); out != "error: details.toml: timezone must be a zone like Asia/Kolkata\n" || code != 1 {
+		t.Fatalf("got %q (exit %d), want a timezone error (exit 1)", out, code)
+	}
+}
+
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {
 	w := firmsWorld(t)
 	write(t, w, "firms.md", "## priority\n- Acme Labs: hires every year\n")
