@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -147,4 +148,55 @@ func addAnswer(profile, question, ans string) string {
 		return "error: " + err.Error()
 	}
 	return "answer: " + q
+}
+
+var (
+	wordRE    = regexp.MustCompile(`[a-z0-9]+`)
+	stopwords = map[string]bool{"the": true, "of": true, "your": true, "you": true, "do": true, "have": true, "in": true, "on": true, "for": true, "to": true, "and": true, "or": true, "a": true}
+)
+
+// words is the set of a text's lowercase words, without stopwords.
+func words(s string) map[string]bool {
+	w := map[string]bool{}
+	for _, x := range wordRE.FindAllString(strings.ToLower(s), -1) {
+		if !stopwords[x] {
+			w[x] = true
+		}
+	}
+	return w
+}
+
+// answerMap prints JSON {label: answer|null} for form field labels. A
+// label gets the saved answer whose question words it covers best, at
+// least half; a tie goes to the closest wording (fewest differing words).
+func answerMap(profile string, labels []string) string {
+	s, err := answers(profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	m := map[string]*string{}
+	for _, l := range labels {
+		lw, bestCover, bestDiff := words(l), 0.0, 0
+		m[l] = nil
+		for i, x := range s {
+			qw, common := words(x.q), 0
+			if len(qw) == 0 {
+				continue
+			}
+			for w := range lw {
+				if qw[w] {
+					common++
+				}
+			}
+			cover, diff := float64(common)/float64(len(qw)), len(lw)+len(qw)-2*common
+			if cover >= 0.5 && (m[l] == nil || cover > bestCover || cover == bestCover && diff < bestDiff) {
+				m[l], bestCover, bestDiff = &s[i].a, cover, diff
+			}
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return string(b)
 }

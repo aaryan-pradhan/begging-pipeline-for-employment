@@ -166,3 +166,13 @@ func TestAnswerAddSavesAndReplacesInThePlainFile(t *testing.T) {
 		t.Fatalf("colon: got %q (exit %d)", out, code)
 	}
 }
+
+func TestAnswerMapNeedsHalfCoverageAndPrefersTheClosestWording(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "- Notice period: Immediately\n- Notice period in days: 30\n- Do you have a valid passport: Yes\n")
+	out, code := bpe(w, "answer-map", "What is your notice period?", "Notice period (days)", "Passport", "Days", "Current employer")
+	want := `{"Current employer":null,"Days":null,"Notice period (days)":"30","Passport":"Yes","What is your notice period?":"Immediately"}` + "\n"
+	if out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+}

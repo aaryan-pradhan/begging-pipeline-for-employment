@@ -32,6 +32,7 @@ const usage = `usage:
   bpe get <field>   one field from profile/details.toml, e.g. emails.offcampus
   bpe answer <topic>   the saved answer whose question best matches
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
+  bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
   bpe check   gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
@@ -45,6 +46,8 @@ func run(args []string, out io.Writer, w world) int {
 		msg = get(w.Profile, args[1])
 	case len(args) == 4 && args[0] == "answer" && args[1] == "add":
 		msg = addAnswer(w.Profile, args[2], args[3])
+	case len(args) >= 2 && args[0] == "answer-map":
+		msg = answerMap(w.Profile, args[1:])
 	case len(args) == 2 && args[0] == "answer":
 		msg = answer(w.Profile, args[1])
 	case len(args) == 1 && args[0] == "check":
