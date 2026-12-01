@@ -77,6 +77,9 @@ func addApplication(db *sql.DB, now time.Time, a []string) string {
 	}
 	_, err := db.Exec(`INSERT INTO applications (applied_at, firm, role, city, url, cv, status, note, remarks, channel)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'off')`, f[0], f[1], f[2], f[3], f[4], f[5], status, n, f[7])
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return "already logged: " + f[1] + " " + f[4]
+	}
 	if err != nil {
 		return "error: " + err.Error()
 	}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -23,5 +25,23 @@ func TestAddApplicationPrintsTheRow(t *testing.T) {
 	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted", "cold")
 	if want := "added: 2026-01-15 | Acme | SDE | Pune | https://jobs.example.com/1 | CV_Software | submitted | cold\n"; out != want || code != 0 {
 		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+}
+
+func TestSecondApplyToTheSameRoleIsRefused(t *testing.T) {
+	w := fakeWorld(t)
+	bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	out, code := bpe(w, "add", "applications", "acme", "QR", "Pune", "https://jobs.example.com/1", "CV_Quant", "submitted")
+	if want := "already logged: acme https://jobs.example.com/1\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("applications rows = %d (%v), want 1", n, err)
 	}
 }

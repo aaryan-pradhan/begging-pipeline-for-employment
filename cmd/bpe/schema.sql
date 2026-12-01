@@ -9,5 +9,6 @@ CREATE TABLE IF NOT EXISTS applications (
   note TEXT,     -- the status detail, as in closed:<note>
   url TEXT,
   remarks TEXT,
-  applied_at TEXT
+  applied_at TEXT,
+  UNIQUE (firm COLLATE NOCASE, url)
 );
