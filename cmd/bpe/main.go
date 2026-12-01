@@ -37,6 +37,7 @@ const usage = `usage:
   bpe answer <topic>   the saved answer whose question best matches
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
+  bpe firm <name>   the firm's state and why: special, closed, campus, B, protected or C
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
   bpe setup   extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
@@ -60,6 +61,8 @@ func run(args []string, out io.Writer, w world) int {
 		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
 		msg = check(w)
+	case len(args) == 2 && args[0] == "firm":
+		msg = firm(w, args[1])
 	case len(args) >= 2 && args[0] == "mail" && args[1] == "poll":
 		msg = mailPoll(w, args[2:])
 	default:

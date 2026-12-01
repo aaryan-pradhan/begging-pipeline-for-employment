@@ -1,14 +1,22 @@
 # Firm lists
 
-One firm per line: `- Name: reason`. Firms match on the first word of the
-name, ignoring case and suffixes like Pvt, Ltd or Group. Add a firm the day
-you decide on it.
+Read by `bpe firm <name>` and every gate before acting on a firm. One firm
+per line: `- Name: reason`. Case, punctuation and words like Pvt, Ltd,
+India or Group don't matter, and a shorter name matches a longer one that
+starts with it ("Acme" is "Acme Labs"). Add a firm the day you decide on it.
 
 ## closed
+Firms you are done with: never contact or apply.
 - Example Capital: rejected twice off-campus (2026-01-05)
 
-## priority
+## B
+Firms to reach off-campus first.
 - Acme Labs: hires from the department every year
 
 ## special
+Firms with their own route: only that route.
 - Initech: referral only, no cold email
+
+## aliases
+Other names for one firm: `- Other name: Name`.
+- ECap: Example Capital
