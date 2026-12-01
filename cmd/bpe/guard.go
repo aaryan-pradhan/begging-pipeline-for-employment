@@ -22,9 +22,10 @@ var homePath = regexp.MustCompile(`/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[
 var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})`)
 
 // phone is a mobile or landline number: ten digits, optionally after a
-// country code, run together or split 5-5 or 3-3-4.
+// country code, run together (an Indian mobile, starting 6-9) or split 5-5
+// or 3-3-4. Digits inside a path or URL are an ID, not a phone.
 // ponytail: those three shapes only; add a shape when a real number slips by.
-var phone = regexp.MustCompile(`(^|[^\w+])(\+\d{1,3}[ -]?)?(\d{10}|\d{5}[ -]\d{5}|\(?\d{3}\)?[ -]?\d{3}[ -]\d{4})($|\W)`)
+var phone = regexp.MustCompile(`(^|[^\w+/.-])(\+\d{1,3}[ -]?)?([6-9]\d{9}|\d{5}[ -]\d{5}|\(?\d{3}\)?[ -]?\d{3}[ -]\d{4})($|\W)`)
 
 // fakeDomains are the domains a sample address may use: the reserved
 // example domains and test TLDs. A subdomain of one is fake too. Add a

@@ -516,3 +516,10 @@ func TestCheckSaysSoWhenGitCantListTheFiles(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want an error line saying the guards couldn't run (exit 1)", out, code)
 	}
 }
+
+func TestCheckSparesIDsAndTimestampsThatLookLikePhones(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "https://jobs.example.com/view/3912345678/\nt := time.Unix(1700000000, 0)\nts: 1733011200\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "phone number") {
+		t.Errorf("flagged an ID or a timestamp: %q", out)
+	}
+}
