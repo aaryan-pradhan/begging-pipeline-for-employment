@@ -800,3 +800,22 @@ func TestABrokenProfileRepoWarns(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want the answer and one warning (exit 0)", out, code)
 	}
 }
+
+func TestABackupIgnoresAnInheritedGitDir(t *testing.T) {
+	w, git := profileRepo(t)
+	project := filepath.Dir(w.Profile) // say bpe runs from a hook in the project's own repository
+	gitIn(t, project, "init", "-q")
+	t.Setenv("GIT_DIR", filepath.Join(project, ".git"))
+	t.Setenv("GIT_WORK_TREE", project)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(project, ".git", "index"))
+	bpe(w, "answer", "add", "Notice period", "Two weeks")
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		os.Unsetenv(v)
+	}
+	if msg := git("log", "-1", "--format=%s"); msg != "Save answer: Notice period" {
+		t.Fatalf("profile's last commit is %q, want the new answer", msg)
+	}
+	if out := gitIn(t, project, "diff", "--cached", "--name-only"); out != "" {
+		t.Fatalf("project repository has staged %q, want nothing", out)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,9 +127,18 @@ func backup(profile, subject string, files ...string) string {
 	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
 		return ""
 	}
+	var env []string
+	for _, kv := range os.Environ() {
+		// A GIT_DIR from a hook would point git at another repository than profile/.
+		if k, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}, k) {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password; ssh still may, on a terminal
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"-C", profile}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // a push never waits on a password prompt
+		cmd.Env = env
 		return cmd.Output()
 	}
 	why := func(err error) string { // git's first line of complaint
