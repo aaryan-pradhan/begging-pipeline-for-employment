@@ -748,3 +748,20 @@ func TestAFailedPushOrCommitWarnsButTheWriteStands(t *testing.T) {
 		t.Fatalf("answers.md lost the answer: %q", b)
 	}
 }
+
+func TestWithoutAProfileRepoNothingIsCommittedOrSaid(t *testing.T) {
+	w := exampleWorld(t)
+	project := filepath.Dir(w.Profile) // the project folder is a repository, but profile/ is not its own
+	if out, err := exec.Command("git", "-C", project, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want only the answer line (exit 0)", out, code)
+	}
+	if out, err := exec.Command("git", "-C", project, "rev-list", "--all").CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("project repository has commits %q (%v), want none", out, err)
+	}
+	if out, _ := exec.Command("git", "-C", project, "diff", "--cached", "--name-only").CombinedOutput(); len(out) != 0 {
+		t.Fatalf("project repository has staged %q, want nothing", out)
+	}
+}
