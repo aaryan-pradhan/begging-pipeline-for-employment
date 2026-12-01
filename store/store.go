@@ -59,7 +59,6 @@ func open(path string) (*sql.DB, error) {
 
 // Message is one polled mail. Empty strings are stored as NULL.
 type Message struct {
-	Account                                                                          string
 	UID                                                                              int
 	Thread, MessageID, InReplyTo, Sender, Subject, Snippet, Date, Class, Firm, Start string
 }
