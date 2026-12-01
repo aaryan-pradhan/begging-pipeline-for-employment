@@ -37,12 +37,14 @@ const usage = `usage:
   bpe answer <topic>   the saved answer whose question best matches
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
+  bpe firm <name>   the firm's state and why: special, closed, campus, B, protected or C
+  bpe firms <state>   every known firm in that state, one per line
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
-  bpe setup   extract each CV's text beside its PDF in profile/cv/
+  bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
-// starts with "error", 2 for an unknown command.
+// starts with "error:", 2 for an unknown command.
 func run(args []string, out io.Writer, w world) int {
 	var msg string
 	switch {
@@ -60,6 +62,10 @@ func run(args []string, out io.Writer, w world) int {
 		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
 		msg = check(w)
+	case len(args) == 2 && args[0] == "firm":
+		msg = firm(w, args[1])
+	case len(args) == 2 && args[0] == "firms":
+		msg = firms(w, args[1])
 	case len(args) >= 2 && args[0] == "mail" && args[1] == "poll":
 		msg = mailPoll(w, args[2:])
 	default:
@@ -67,7 +73,7 @@ func run(args []string, out io.Writer, w world) int {
 		return 2
 	}
 	fmt.Fprintln(out, msg)
-	if strings.HasPrefix(msg, "error") {
+	if strings.HasPrefix(msg, "error:") { // not a firm named Errorsoft at the top of a list
 		return 1
 	}
 	return 0
@@ -77,8 +83,8 @@ func run(args []string, out io.Writer, w world) int {
 // <firm> <role> <city> <url> <cv> <status> [remarks]. The fields, as
 // printed: date | firm | role | city | url | cv | status | remarks.
 func addApplication(w world, args []string) string {
-	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
-		return "error: no profile/ folder here; run bpe from the project folder"
+	if err := needProfile(w.Profile); err != nil {
+		return "error: " + err.Error()
 	}
 	f := append(append([]string{w.Now().Format(time.DateOnly)}, args...), "")[:8] // remarks default to ""
 	status, note, _ := strings.Cut(f[6], ":")
@@ -91,6 +97,14 @@ func addApplication(w world, args []string) string {
 		return "error: " + err.Error()
 	}
 	return "added: " + strings.Join(f, " | ") + backup(w.Profile, "Log application: "+f[1], "bpe.db")
+}
+
+// needProfile says plainly when bpe runs where there is no profile/ folder.
+func needProfile(profile string) error {
+	if fi, err := os.Stat(profile); err != nil || !fi.IsDir() {
+		return errors.New("no profile/ folder here; run bpe from the project folder")
+	}
+	return nil
 }
 
 // check checks the student's setup, then runs the contributor checks in

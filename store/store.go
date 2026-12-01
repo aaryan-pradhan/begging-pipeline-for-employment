@@ -15,9 +15,10 @@ import (
 var schema string
 
 // Application is one logged application. Note is empty unless the status
-// carries one after a ':'.
+// carries one after a ':'. Channel is "campus" or "off"; AddApplication
+// always writes "off".
 type Application struct {
-	Date, Firm, Role, City, URL, CV, Status, Note, Remarks string
+	Date, Firm, Role, City, URL, CV, Status, Note, Remarks, Channel string
 }
 
 // ErrLogged means an application to the same firm and url is already logged.
@@ -40,6 +41,39 @@ func AddApplication(path string, a Application) error {
 	// ponytail: matches the driver's message; firm+url is the table's only UNIQUE, so it means a repeat.
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrLogged
+	}
+	return err
+}
+
+// Applications is every logged application's firm, role, channel, status
+// and note.
+func Applications(path string) ([]Application, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT firm, coalesce(role, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Application
+	for rows.Next() {
+		var a Application
+		if err := rows.Scan(&a.Firm, &a.Role, &a.Channel, &a.Status, &a.Note); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// Init creates the database at path with its tables, or leaves it as it is.
+func Init(path string) error {
+	db, err := open(path)
+	if err == nil {
+		db.Close()
 	}
 	return err
 }

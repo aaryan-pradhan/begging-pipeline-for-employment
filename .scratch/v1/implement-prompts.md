@@ -167,7 +167,7 @@ Report:
 - Then tell me in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 06-firm-sets
+- [x] 06-firm-sets
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/06-firm-sets.md

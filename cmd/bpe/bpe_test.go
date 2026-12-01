@@ -262,6 +262,12 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
 			write(t, *w, "details.toml", regexp.MustCompile(`(?m)^mail_since.*$`).ReplaceAllString(string(b), ""))
 		}, "error: details.toml: mail_since is missing"},
+		{"placement_day not a date", func(t *testing.T, w *world) {
+			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+			write(t, *w, "details.toml", regexp.MustCompile(`(?m)^placement_day.*$`).ReplaceAllString(string(b), `placement_day = "1 Dec 2026"`))
+		}, "error: details.toml: placement_day must be a date like 2026-12-01"},
+		{"old firms.md section", func(t *testing.T, w *world) { write(t, *w, "firms.md", "## priority\n- Acme Labs: hires\n") },
+			`error: firms.md line 1: unknown section "## priority"; want closed, B, special, aliases or last year`},
 		{"no pdftotext", func(t *testing.T, w *world) { w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") }, noPdftotextLine},
 	} {
 		t.Run(c.name, func(t *testing.T) {

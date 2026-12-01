@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
 // readProfileFile reads one file of the profile, saying plainly when it
@@ -55,6 +58,16 @@ func details(profile string) (map[string]string, error) {
 		m[section+strings.TrimSpace(key)] = v
 	}
 	return m, nil
+}
+
+// zone is the student's time zone from details.toml. An empty one is an
+// error, as time.LoadLocation would quietly take it for UTC.
+func zone(d map[string]string) (*time.Location, error) {
+	loc, err := time.LoadLocation(d["timezone"])
+	if err != nil || d["timezone"] == "" {
+		return nil, errors.New("details.toml: timezone must be a zone like Asia/Kolkata")
+	}
+	return loc, nil
 }
 
 // tomlValue reads one value and an optional trailing # comment.
@@ -267,9 +280,15 @@ func cvs(profile string) []string {
 // textOf is where a CV PDF's extracted text lives.
 func textOf(pdf string) string { return strings.TrimSuffix(pdf, filepath.Ext(pdf)) + ".txt" }
 
-// setup prepares the profile: it extracts each CV PDF's text with
+// setup prepares the profile: it sets up the store, then extracts each CV PDF's text with
 // pdftotext into a .txt beside it. Failures print first.
 func setup(w world) string {
+	if err := needProfile(w.Profile); err != nil {
+		return "error: " + err.Error()
+	}
+	if err := store.Init(filepath.Join(w.Profile, "bpe.db")); err != nil {
+		return "error: " + err.Error()
+	}
 	if _, err := exec.LookPath(w.Pdftotext); err != nil {
 		return noPdftotext
 	}
@@ -298,7 +317,7 @@ func setup(w world) string {
 // required are the details.toml fields every student fills in, and
 // secretKeys the secrets.env keys: one mail app password per account.
 var (
-	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "mail_since", "emails.offcampus", "emails.campus", "emails.placement"}
+	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "mail_since", "placement_day", "emails.offcampus", "emails.campus", "emails.placement"}
 	secretKeys = []string{"MAIL_PASSWORD_OFFCAMPUS", "MAIL_PASSWORD_CAMPUS", "MAIL_PASSWORD_PLACEMENT"}
 )
 
@@ -369,5 +388,10 @@ func setupProblems(w world) []string {
 	}
 	s, err := secrets(w.Profile)
 	missingOrEmpty("secrets.env", s, err, secretKeys)
+	if len(p) == 0 { // the files are all there, so the firm verbs' own complaints are the news
+		if _, err := loadFirmSets(w); err != nil {
+			p = append(p, "error: "+err.Error())
+		}
+	}
 	return p
 }
