@@ -1,38 +1,188 @@
-# Implement steps, one ticket per session
+# Implement guide
 
-Each ticket's prompt names its file and points here. Do every step in order. The user does not review: you review, fix, merge and report.
+## How to use this
 
-## 1. Start
+1. Type `/clear`.
+2. Copy the next ticket's block below and paste it into Claude Code.
+3. Wait for the report. The session builds the ticket, reviews and fixes its own code, merges the PR once CI is green, and runs ask-matt to say what comes next. You review nothing.
+4. Go to the next unticked block. The session ticks its own box when it merges.
+
+If a session reports `ready-for-human`, do what it asks (an account or a credential, for example), then paste the same block again.
+
+Number order is safe: every ticket's blockers have lower numbers.
+
+## Prompts
+
+- [x] 01-tracer-bpe-store-ci (merged in PR #1)
+
+- [ ] 02-profile-lookups-setup-diagnostics
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/02-profile-lookups-setup-diagnostics.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 03-guard-checks
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/03-guard-checks.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 04-profile-git-backups
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/04-profile-git-backups.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 05-mail-polling-classification
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/05-mail-polling-classification.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 06-firm-sets
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/06-firm-sets.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 07-message-checks
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/07-message-checks.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 08-review-queue-caps-email
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/08-review-queue-caps-email.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 09-mail-actions
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/09-mail-actions.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 10-people-follow-ups
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/10-people-follow-ups.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 11-board-plugin-greenhouse
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/11-board-plugin-greenhouse.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 12-lever-ashby-careers-probe
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/12-lever-ashby-careers-probe.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 13-linkedin-channels
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/13-linkedin-channels.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 14-form-channel
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/14-form-channel.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 15-lessons
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/15-lessons.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 16-iitkgp-college-plugin-sync
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/16-iitkgp-college-plugin-sync.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 17-iitkgp-notices
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/17-iitkgp-notices.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 18-iitkgp-oncampus-apply
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/18-iitkgp-oncampus-apply.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 19-cover-letters-review-page
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/19-cover-letters-review-page.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 20-port-the-skills
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/20-port-the-skills.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 21-release-binaries
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/21-release-binaries.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 22-docs
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/22-docs.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+- [ ] 23-done-gate
+
+```
+/mattpocock-skills:implement .scratch/v1/issues/23-done-gate.md Follow every step under "Steps for each session" in .scratch/v1/implement-prompts.md.
+```
+
+## Steps for each session
+
+Do every step in order. The user does not review: you review, fix, merge and report.
+
+### 1. Start
 
 - Check every ticket under the ticket's "Blocked by" line has Status: done. If one doesn't, say which and stop.
-- git switch main && git pull, then create a branch named after the ticket file (without .md).
+- git switch main && git pull, then create a branch named after the ticket file (without .md). If that branch exists from an earlier run, switch to it and merge main into it.
 - Read .scratch/v1/spec.md and the ticket. The port source is the apply repo's .claude/skills/ only, never timetable.
 
-## 2. Build
+### 2. Build
 
 - Build with /tdd, one acceptance criterion at a time. Tests go only through bpe's entry point (`run` in cmd/bpe) with a fake world and hand-written fake samples: made-up people at example domains, no real personal data.
 - Commit after each small green step. Run `go run ./cmd/bpe check` before each commit, and commit only when it prints ok.
 - Where the ticket and the port source disagree, follow the ticket and record the difference under ## Comments.
 - If a criterion needs something only a human can do (an account, a credential, a real inbox), don't fake it. Set Status: ready-for-human, say exactly what is needed under ## Comments, push the branch, and stop without merging.
 
-## 3. Review and fix
+### 3. Review and fix
 
 - Run /mattpocock-skills:code-review against main (Standards and Spec), then /code-review high against main (correctness bugs).
 - Fix every real finding. Fix a bug test-first: a failing test through the entry point, then the fix. Skip a finding only if it is wrong or out of scope, and note why under ## Comments.
 - Repeat the reviews until no real findings remain, up to three rounds.
 
-## 4. Close the ticket
+### 4. Close the ticket
 
 - Tick each acceptance criterion met as written. Leave any met only partly unticked, with the reason under ## Comments.
 - Set Status: done and add a short note under ## Comments: what was built and any decision made.
+- Tick this ticket's box under "Prompts" in .scratch/v1/implement-prompts.md.
 
-## 5. Ship
+### 5. Ship
 
 - Push, then open a PR to main, using /mattpocock-skills:pr for the body.
 - Wait for CI with `gh pr checks --watch`. If it fails, fix the cause, run `go run ./cmd/bpe check`, push, and wait again.
 - Once CI is green, run `gh pr merge --merge --delete-branch`, then `git switch main && git pull`.
 
-## 6. Report
+### 6. Report
 
 - Run /mattpocock-skills:ask-matt to confirm the next step in the flow.
 - Then tell the user in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
