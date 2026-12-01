@@ -10,8 +10,49 @@ import (
 )
 
 // homePath is a path that only works on one machine: a /Users/<name>/ or
-// /home/<name>/ prefix, or one built from the home directory.
-var homePath = regexp.MustCompile(`/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOME\b|\$\{HOME\}|(^|[^\w.])~/`)
+// /home/<name>/ prefix, or one built from the home directory. The [E] and
+// [/] keep this line from matching itself.
+var homePath = regexp.MustCompile(`/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
+
+// email captures an address's domain.
+var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})`)
+
+// fakeDomains are the domains a sample address may use: the reserved
+// example domains and test TLDs. A subdomain of one is fake too. Add a
+// domain here to allow it everywhere.
+var fakeDomains = []string{"example.com", "example.org", "example.net", "test", "invalid"}
+
+// exampleProfile holds the made-up student, whose contact details are
+// samples by design.
+const exampleProfile = "example-profile/"
+
+func fakeDomain(domain string) bool {
+	domain = strings.ToLower(domain)
+	for _, d := range fakeDomains {
+		if domain == d || strings.HasSuffix(domain, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
+// lineProblems names what is wrong with one line of a tracked file.
+func lineProblems(file, line string) []string {
+	var p []string
+	if homePath.MatchString(line) {
+		p = append(p, "absolute home path")
+	}
+	if strings.HasPrefix(file, exampleProfile) {
+		return p
+	}
+	for _, m := range email.FindAllStringSubmatch(line, -1) {
+		if !fakeDomain(m[1]) {
+			p = append(p, "real email address")
+			break
+		}
+	}
+	return p
+}
 
 // guards scans every file git tracks in the project folder dir for the
 // mistakes a contributor keeps making, one error line per hit. It scans
@@ -30,8 +71,8 @@ func guards(dir string) []string {
 			continue // tracked but deleted in the working tree
 		}
 		for i, line := range strings.Split(string(b), "\n") {
-			if homePath.MatchString(line) {
-				fails = append(fails, fmt.Sprintf("error: %s:%d: absolute home path", f, i+1))
+			for _, p := range lineProblems(f, line) {
+				fails = append(fails, fmt.Sprintf("error: %s:%d: %s", f, i+1, p))
 			}
 		}
 	}

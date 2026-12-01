@@ -293,7 +293,7 @@ func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
 	write(t, w, "details.toml", strings.Replace(string(b), "[emails]", "[emails] # my three accounts", 1))
 	bpe(w, "setup")
 	write(t, w, "secrets.env", "export MAIL_PASSWORD_OFFCAMPUS='x'\nMAIL_PASSWORD_CAMPUS=\"x\"\nMAIL_PASSWORD_PLACEMENT=x\n")
-	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.edu\n" {
+	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.org\n" {
 		t.Fatalf("get: got %q", out)
 	}
 	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
@@ -416,5 +416,29 @@ func TestCheckFailsOnAnAbsoluteHomePath(t *testing.T) {
 		if !strings.Contains(out, "error: notes.md:2: absolute home path\n") || code != 1 {
 			t.Errorf("%q: got %q (exit %d), want a line naming notes.md:2 (exit 1)", line, out, code)
 		}
+	}
+}
+
+func TestCheckFailsOnARealEmailAddress(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"notes.md": "write to jane.doe" + "@gmail.com\nor Jane.Doe" + "@Mail.Acme.co.in\n" +
+			"fakes: asha@example.com, hr@jobs.example.org, a@example.net, b@campus.test, c@nowhere.invalid\n",
+		"example-profile/details.toml": "email = \"asha.rao" + "@gmail.com\"\n",
+	})
+	out, code := bpe(w, "check")
+	for _, want := range []string{"error: notes.md:1: real email address\n", "error: notes.md:2: real email address\n"} {
+		if !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "notes.md:3:") || strings.Contains(out, "details.toml") {
+		t.Errorf("flagged a fake domain or the example profile: %q", out)
+	}
+}
+
+func TestCheckTakesALookalikeFakeDomainAsReal(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "jane" + "@notexample.com\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: real email address\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
 	}
 }

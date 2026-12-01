@@ -16,8 +16,8 @@ timezone = "Asia/Kolkata"
 [emails]
 # One address per job. The same address may do more than one job.
 offcampus = "asha.rao@example.com"              # sends cold emails, fills off-campus forms
-campus = "asha.rao@college.example.edu"         # fills on-campus forms
-placement = "asha.rao@placement.example.edu"    # receives placement-cell mail
+campus = "asha.rao@college.example.org"         # fills on-campus forms
+placement = "asha.rao@placement.example.org"    # receives placement-cell mail
 
 [links]
 linkedin = "https://linkedin.example.com/in/asha-rao"
