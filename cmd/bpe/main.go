@@ -152,7 +152,12 @@ func backup(profile, subject string, files ...string) string {
 		return err.Error()
 	}
 	for _, f := range files {
-		git("add", "-A", "--", f) // fails only for a file that is neither on disk nor tracked: nothing to commit
+		// A file neither on disk nor tracked fails too, but has nothing to commit.
+		if _, err := git("add", "-A", "--", f); err != nil {
+			if _, statErr := os.Lstat(filepath.Join(profile, f)); statErr == nil {
+				return "\nwarning: profile/ not backed up: git add: " + why(err)
+			}
+		}
 	}
 	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, files...)...)
 	if err != nil {
@@ -168,6 +173,7 @@ func backup(profile, subject string, files ...string) string {
 	}
 	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
 	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, paths...)...); err != nil {
+		git(append([]string{"reset", "-q", "--"}, paths...)...) // leave the index as the student had it
 		return "\nwarning: profile/ not backed up: git commit: " + why(err)
 	}
 	if remotes, _ := git("remote"); len(remotes) == 0 {

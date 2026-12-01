@@ -743,6 +743,9 @@ func TestAFailedPushOrCommitWarnsButTheWriteStands(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md")); !strings.Contains(string(b), "- Relocation: Yes") {
 		t.Fatalf("answers.md lost the answer: %q", b)
 	}
+	if staged := git("diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("a refused commit left %q staged, want the index as it was", staged)
+	}
 }
 
 func TestWithoutAProfileRepoNothingIsCommittedOrSaid(t *testing.T) {
@@ -858,5 +861,17 @@ func TestAnAbsoluteAnswersLinkUnderARelativeProfileCommitsItsTarget(t *testing.T
 	}
 	if files := git("show", "--name-only", "--format=", "HEAD"); files != "notes/answers.md" {
 		t.Fatalf("last commit has %q, want notes/answers.md", files)
+	}
+}
+
+func TestAFileGitWontAddWarns(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, ".gitignore", "bpe.db\n")
+	git("add", ".gitignore")
+	git("commit", "-q", "-m", "Ignore the database")
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[0], "added: ") ||
+		!strings.HasPrefix(lines[1], "warning: profile/ not backed up: git add: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the row and one warning (exit 0)", out, code)
 	}
 }
