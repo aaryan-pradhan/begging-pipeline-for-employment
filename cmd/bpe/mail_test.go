@@ -42,8 +42,9 @@ type fakeIMAP struct {
 	mu      sync.Mutex
 	boxes   map[string]*fakeBox // by login user
 	pass    string
-	log     []string // every command received, without its tag
-	fetches []int    // how many UIDs each UID FETCH asked for
+	log     []string              // every command received, without its tag
+	fetches []int                 // how many UIDs each UID FETCH asked for
+	stall   map[int]time.Duration // how long the server waits before sending each UID
 }
 
 // newFakeIMAP starts a fake server for the example profile's three
@@ -81,7 +82,7 @@ func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
 			go s.serve(c)
 		}
 	}()
-	w.IMAP, w.TLS = ln.Addr().String(), &tls.Config{RootCAs: pool}
+	w.IMAP, w.TLS, w.IMAPTimeout = ln.Addr().String(), &tls.Config{RootCAs: pool}, 5*time.Second
 	return s
 }
 
@@ -144,6 +145,7 @@ func (s *fakeIMAP) serve(c net.Conn) {
 			s.fetches = append(s.fetches, len(set))
 			for i, m := range box.mails {
 				if slices.Contains(set, strconv.Itoa(m.uid)) {
+					time.Sleep(s.stall[m.uid])
 					say("* %d FETCH (X-GM-THRID %s UID %d BODY[] {%d}\r\n%s)", i+1, m.thread, m.uid, len(m.raw), m.raw)
 				}
 			}
@@ -540,5 +542,34 @@ func TestANewNameForAnAddressRefetchesNothing(t *testing.T) {
 	}
 	if got := query(t, w, "SELECT count(*) FROM messages"); !slices.Equal(got, []string{"1"}) {
 		t.Fatalf("%q messages, want 1", got)
+	}
+}
+
+func TestTheTimeoutIsForSilenceNotTheWholeFetch(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	w.IMAPTimeout, s.stall = 300*time.Millisecond, map[int]time.Duration{}
+	for uid := 1; uid <= 6; uid++ {
+		s.add(offcampus, uid, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+		s.stall[uid] = 100 * time.Millisecond // a big batch: slow in all, never silent for long
+	}
+	if out, code := bpe(w, "mail", "poll", "offcampus"); out != "offcampus 6\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q", out, code, "offcampus 6\n")
+	}
+}
+
+func TestAStalledBatchSaysWhatWasStoredBeforeIt(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	w.IMAPTimeout, s.stall = 300*time.Millisecond, map[int]time.Duration{55: time.Second}
+	for uid := 1; uid <= 60; uid++ {
+		s.add(offcampus, uid, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	}
+	out, code := bpe(w, "mail", "poll", "offcampus")
+	if !strings.HasPrefix(out, "error: offcampus: ") || !strings.HasSuffix(out, "i/o timeout; 50 stored before it\n") || code != 1 {
+		t.Fatalf("got %q (exit %d): want the timeout and the 50 stored", out, code)
+	}
+	if got := query(t, w, "SELECT count(*), max(last_uid) FROM messages, mailboxes"); !slices.Equal(got, []string{"50 | 50"}) {
+		t.Fatalf("got %q: want the first batch kept and the next poll to start after it", got)
 	}
 }

@@ -25,9 +25,6 @@ import (
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
-// imapTimeout bounds the connection and every command after it.
-const imapTimeout = 60 * time.Second
-
 // mailPoll fetches each account's new mail over IMAP, read-only, and
 // stores it sorted: bpe mail poll [--backfill] [account...]. An account is
 // a field under [emails] in details.toml; the default is every one. Its
@@ -91,6 +88,9 @@ func mailPoll(w world, args []string) string {
 		}
 		n, err := pollAccount(w, db, &srt, a, user, pass, sinceDay.Format("02-Jan-2006"), backfill)
 		if err != nil {
+			if n > 0 {
+				err = fmt.Errorf("%w; %d stored before it", err, n)
+			}
 			fails = append(fails, "error: "+a+": "+err.Error())
 			continue
 		}
@@ -196,13 +196,30 @@ type imapResponse struct {
 	literals []string
 }
 
+// idleConn fails a read or write after the server is silent for timeout,
+// however long a big fetch takes in all.
+type idleConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c idleConn) Read(b []byte) (int, error) {
+	c.SetDeadline(time.Now().Add(c.timeout)) // the network's own clock, not the world's
+	return c.Conn.Read(b)
+}
+
+func (c idleConn) Write(b []byte) (int, error) {
+	c.SetDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Write(b)
+}
+
 func dialIMAP(w world) (*imapConn, error) {
-	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: imapTimeout}, "tcp", w.IMAP, w.TLS)
+	tc, err := tls.DialWithDialer(&net.Dialer{Timeout: w.IMAPTimeout}, "tcp", w.IMAP, w.TLS)
 	if err != nil {
 		return nil, err
 	}
+	conn := idleConn{tc, w.IMAPTimeout}
 	c := &imapConn{conn: conn, r: bufio.NewReader(conn)}
-	conn.SetDeadline(time.Now().Add(imapTimeout)) // the network's own clock, not the world's
 	if greet, err := c.read(); err != nil {
 		conn.Close()
 		return nil, err
@@ -242,7 +259,6 @@ func (c *imapConn) read() (imapResponse, error) {
 func (c *imapConn) cmd(command string) ([]imapResponse, error) {
 	c.tag++
 	tag := "a" + strconv.Itoa(c.tag)
-	c.conn.SetDeadline(time.Now().Add(imapTimeout))
 	if _, err := fmt.Fprintf(c.conn, "%s %s\r\n", tag, command); err != nil {
 		return nil, err
 	}
