@@ -18,6 +18,9 @@ Prose above the first section is fine.
 ## B
 - Graviton: big HFT, branch-restricted
 - JP Morgan Chase: quant role branch-restricted
+- General Atlantic: growth equity
+- Intel: hardware roles only
+- Jane Street: puzzles first
 
 ## special
 - Squarepoint: a friend refers me; no other route
@@ -51,6 +54,16 @@ func TestOneFirmWrittenManyWaysIsOneFirm(t *testing.T) {
 	}
 	firmIs(t, w, "Example Capital Pvt. Ltd.", "closed: rejected twice off-campus")
 	firmIs(t, w, "The Graviton Group", "B: big HFT, branch-restricted")
+}
+
+func TestNamesMatchOnWordPrefixOrADistinctiveFirstWord(t *testing.T) {
+	w := firmsWorld(t)
+	firmIs(t, w, "Graviton Research Capital", "B: big HFT, branch-restricted") // the listed name's words lead
+	firmIs(t, w, "Example", "closed: rejected twice off-campus")               // the asked name's words lead
+	firmIs(t, w, "Squarepoint Tokyo", "special: a friend refers me; no other route")
+	firmIs(t, w, "General Mills", "C: never on campus")        // a generic first word
+	firmIs(t, w, "Jane Doe Bakery", "C: never on campus")      // a first word under 5 chars
+	firmIs(t, w, "Intelligence Factory", "C: never on campus") // a short name never absorbs a longer different one
 }
 
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {
