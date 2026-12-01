@@ -142,5 +142,10 @@ func backup(profile, subject string, files []string) {
 	if err != nil || len(staged) == 0 {
 		return
 	}
+	subject = strings.Join(strings.Fields(subject), " ") // one line, even from a multi-line answer
+	if r := []rune(subject); len(r) > 50 {
+		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
+		subject = strings.TrimSpace(string(r[:50]))
+	}
 	git(append([]string{"commit", "-q", "-m", subject, "--"}, strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")...)...)
 }

@@ -694,3 +694,16 @@ func TestAnswerAddAndSetupCommitWhatTheyWrote(t *testing.T) {
 		t.Fatalf("an unchanged setup (%q) committed again", out)
 	}
 }
+
+func TestALongCommitSubjectIsCutTo50Characters(t *testing.T) {
+	w, git := profileRepo(t)
+	firm := "Zürich Quantitative Research and Trading Partners LLP"
+	bpe(w, "add", "applications", firm, "QR", "Zürich", "https://jobs.example.com/9", "CV_Quant", "submitted")
+	if msg, want := git("log", "-1", "--format=%B"), "Log application: Zürich Quantitative Research and"; msg != want {
+		t.Fatalf("message = %q, want %q", msg, want)
+	}
+	bpe(w, "answer", "add", "Why\n  this role", "Because")
+	if msg, want := git("log", "-1", "--format=%B"), "Save answer: Why this role"; msg != want {
+		t.Fatalf("message = %q, want %q", msg, want)
+	}
+}
