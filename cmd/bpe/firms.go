@@ -30,8 +30,10 @@ type firmSets struct {
 
 // hardware matches a hardware or core role: a last-year firm that came only
 // for those has no claim on a software student. Whole words only, so
-// "Infrastructure" or "Electronic Trading" stay software.
-// ponytail: a fixed word list; a core role it misses leaves its firm protected, the safe side. Add words as they show up.
+// "Infrastructure" or "Electronic Trading" stay software, and a role that
+// says software or SDE is software ("Embedded Software Engineer").
+// ponytail: fixed word lists; a software role they call hardware takes its firm's protection. Add words as they show up.
+var software = regexp.MustCompile(`(?i)\b(software|sde)\b`)
 var hardware = regexp.MustCompile(`(?i)\b(vlsi|fpga|asic|rtl|dft|physical design|design verification|analog|silicon|ic design|hardware|electrical|electronics|embedded|firmware|semiconductors?|mining engineer\w*|civil|structural)\b`)
 
 var (
@@ -179,7 +181,7 @@ func (s firmSets) state(name string) (string, string) {
 	switch {
 	case len(roles) == 0:
 		return "C", "never on campus"
-	case !slices.ContainsFunc(roles, func(r string) bool { return !hardware.MatchString(r) }):
+	case !slices.ContainsFunc(roles, func(r string) bool { return !hardware.MatchString(r) || software.MatchString(r) }):
 		return "C", "came last year for hardware/core roles only"
 	case s.today < s.placementDay:
 		return "protected", "came last year; connect only until " + s.placementDay

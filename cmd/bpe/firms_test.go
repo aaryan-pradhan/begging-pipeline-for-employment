@@ -42,6 +42,8 @@ Prose above the first section is fine.
 - Corvid Systems: Infrastructure Engineer
 - Corvid Systems: Electronic Trading Developer
 - Corvid Systems: Basic Data Mining Analyst
+- Halvane: Embedded Software Engineer
+- Halvane: SDE, Silicon Engineering
 `)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
 	bpe(w, "setup") // sets up the store
@@ -139,6 +141,7 @@ func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
 	w := firmsWorld(t)
 	firmIs(t, w, "Lumenara Labs", "C: came last year for hardware/core roles only")
 	firmIs(t, w, "Corvid Systems", "protected: came last year; connect only until 2026-12-01") // software roles with hardware words inside
+	firmIs(t, w, "Halvane", "protected: came last year; connect only until 2026-12-01")        // software roles named for hardware
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) }        // 23:59 on 30 Nov in Kolkata
 	firmIs(t, w, "Northgate Futures", "protected: came last year; connect only until 2026-12-01")
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC) } // midnight on 1 Dec in Kolkata
@@ -162,7 +165,7 @@ func TestFirmsListsEveryKnownFirmInAState(t *testing.T) {
 		"campus":    "Quillon Research\n",
 		"closed":    "Example Capital\n",
 		"special":   "Brightwater\n",
-		"protected": "Corvid Systems\nNorthgate Futures\n",
+		"protected": "Corvid Systems\nHalvane\nNorthgate Futures\n",
 		"C":         "Lumenara Labs\n",
 	} {
 		if out, code := bpe(w, "firms", state); out != want || code != 0 {
