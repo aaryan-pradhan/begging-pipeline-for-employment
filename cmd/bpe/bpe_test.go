@@ -592,3 +592,16 @@ func TestCheckFailsOnASymlinkIntoAHomeFolder(t *testing.T) {
 		t.Errorf("got %q, want the link's target flagged", out)
 	}
 }
+
+func TestCheckSaysSoWhenItCantReadAFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	w := gitTree(t, map[string]string{"notes.md": "clean\n"})
+	if err := os.Chmod(filepath.Join(filepath.Dir(w.Profile), "notes.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "check"); !strings.Contains(out, "error: notes.md: ") || code != 1 {
+		t.Errorf("got %q (exit %d), want an error naming notes.md (exit 1)", out, code)
+	}
+}

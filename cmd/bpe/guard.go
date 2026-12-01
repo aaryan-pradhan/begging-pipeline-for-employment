@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,8 +100,12 @@ func guards(dir string) []string {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, f))
+		if fi, statErr := os.Stat(filepath.Join(dir, f)); errors.Is(err, fs.ErrNotExist) || statErr == nil && fi.IsDir() {
+			continue // tracked but deleted in the working tree, or a submodule
+		}
 		if err != nil {
-			continue // tracked but deleted in the working tree
+			fails = append(fails, "error: "+f+": "+err.Error())
+			continue
 		}
 		if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
 			continue // binary, by git's own test; its bytes match patterns by chance
