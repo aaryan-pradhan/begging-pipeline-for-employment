@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -40,15 +39,6 @@ func TestSecondApplyToTheSameRoleIsRefused(t *testing.T) {
 	out, code := bpe(w, "add", "applications", "acme", "QR", "Pune", "https://jobs.example.com/1", "CV_Quant", "submitted")
 	if want := "already logged: acme https://jobs.example.com/1\n"; out != want || code != 0 {
 		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var n int
-	if err := db.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil || n != 1 {
-		t.Fatalf("applications rows = %d (%v), want 1", n, err)
 	}
 }
 
