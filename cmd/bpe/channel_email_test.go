@@ -294,3 +294,29 @@ func TestSendEmailNamesTheCVAfterEveryPartOfTheName(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+// plugInTree is a git tree with a channels.go registering email and fax,
+// and the given test files.
+func plugInTree(t *testing.T, tests ...string) world {
+	files := map[string]string{"cmd/bpe/channels.go": "var plugins = map[string]func(w world, id string, dry bool) string{\n\t\"email\": sendEmail,\n\t\"fax\":   sendFax,\n}\n"}
+	for _, f := range tests {
+		files[f] = "package main\n"
+	}
+	return gitTree(t, files)
+}
+
+func TestCheckFailsOnAPlugInWithoutATest(t *testing.T) {
+	out, code := bpe(plugInTree(t, "cmd/bpe/channel_email_test.go"), "check")
+	if !strings.Contains(out, "error: channel plug-in fax has no test: add cmd/bpe/channel_fax_test.go\n") || code != 1 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if strings.Contains(out, "plug-in email") {
+		t.Fatalf("flagged email, which has its test: %q", out)
+	}
+}
+
+func TestCheckPassesPlugInsThatEachHaveATest(t *testing.T) {
+	if out, _ := bpe(plugInTree(t, "cmd/bpe/channel_email_test.go", "cmd/bpe/channel_fax_test.go"), "check"); strings.Contains(out, "plug-in") {
+		t.Fatalf("got %q", out)
+	}
+}

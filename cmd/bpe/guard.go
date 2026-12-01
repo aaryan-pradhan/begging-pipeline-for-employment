@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -84,6 +85,10 @@ func lineProblems(file, line string) []string {
 // guards scans the project folder dir for the mistakes a contributor keeps
 // making, one error line per hit. It scans the files git tracks and new
 // files not yet added, but never ignored ones, so profile/ is never read.
+// plugIn matches one send plug-in's line in channels.go, like
+// "email": sendEmail,; group 1 is its channel.
+var plugIn = regexp.MustCompile(`(?m)^\s*"(\w+)":\s*send\w*,`)
+
 func guards(dir string) []string {
 	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	cmd.Dir = dir
@@ -99,7 +104,15 @@ func guards(dir string) []string {
 		return []string{"error: guards: git ls-files: " + msg}
 	}
 	var fails []string
-	for _, f := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	files := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if b, err := os.ReadFile(filepath.Join(dir, "cmd/bpe/channels.go")); err == nil {
+		for _, m := range plugIn.FindAllStringSubmatch(string(b), -1) {
+			if test := "cmd/bpe/channel_" + m[1] + "_test.go"; !slices.Contains(files, test) {
+				fails = append(fails, "error: channel plug-in "+m[1]+" has no test: add "+test)
+			}
+		}
+	}
+	for _, f := range files {
 		// git stores a symlink as its target path, so that is what to scan.
 		if target, err := os.Readlink(filepath.Join(dir, f)); err == nil {
 			for _, p := range lineProblems(f, target) {
