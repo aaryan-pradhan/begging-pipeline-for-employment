@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
 // readProfileFile reads one file of the profile, saying plainly when it

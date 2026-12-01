@@ -189,7 +189,9 @@ func TestFirmVerbsRefuseWithoutAProfile(t *testing.T) {
 
 func TestFirmVerbsRefuseBeforeSetup(t *testing.T) {
 	w := firmsWorld(t)
-	os.Remove(filepath.Join(w.Profile, "bpe.db"))
+	if err := os.Remove(filepath.Join(w.Profile, "bpe.db")); err != nil {
+		t.Fatalf("bpe setup made no store: %v", err)
+	}
 	for _, args := range [][]string{{"firm", "Acme"}, {"firms", "B"}} {
 		if out, code := bpe(w, args...); out != "error: the store isn't set up; run bpe setup\n" || code != 1 {
 			t.Errorf("bpe %v: got %q (exit %d), want the no-store error (exit 1)", args, out, code)
