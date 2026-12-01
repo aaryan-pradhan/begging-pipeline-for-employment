@@ -135,7 +135,8 @@ func backup(profile, subject string, files ...string) string {
 			env = append(env, kv)
 		}
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password; ssh still may, on a terminal
+	env = append(env, "GIT_TERMINAL_PROMPT=0", // git never asks for a password; ssh still may, on a terminal
+		"GIT_LITERAL_PATHSPECS=1") // a CV named CV[1].pdf matches only itself
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"-C", profile}, args...)...)
 		cmd.Env = env
