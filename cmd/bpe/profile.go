@@ -1,0 +1,80 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// details reads profile/details.toml into a map from field to value, where
+// a field under [section] is "section.field".
+// ponytail: a TOML subset (key = "string", key = 'literal', bare values,
+// [section], # comments); add arrays or multi-line strings when a field needs one.
+func details(profile string) (map[string]string, error) {
+	b, err := os.ReadFile(filepath.Join(profile, "details.toml"))
+	if err != nil {
+		return nil, errors.New("no details.toml in profile/; copy it from example-profile/")
+	}
+	m, section := map[string]string{}, ""
+	for i, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if line[0] == '[' && strings.HasSuffix(line, "]") {
+			section = strings.TrimSpace(line[1:len(line)-1]) + "."
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		v, ok2 := tomlValue(strings.TrimSpace(val))
+		if !ok || !ok2 {
+			return nil, fmt.Errorf("details.toml line %d: want field = \"value\"", i+1)
+		}
+		m[section+strings.TrimSpace(key)] = v
+	}
+	return m, nil
+}
+
+// tomlValue reads one value and an optional trailing # comment.
+func tomlValue(s string) (string, bool) {
+	var v, rest string
+	switch {
+	case strings.HasPrefix(s, `"`):
+		q, err := strconv.QuotedPrefix(s)
+		if err != nil {
+			return "", false
+		}
+		v, _ = strconv.Unquote(q)
+		rest = s[len(q):]
+	case strings.HasPrefix(s, "'"):
+		end := strings.IndexByte(s[1:], '\'')
+		if end < 0 {
+			return "", false
+		}
+		v, rest = s[1:end+1], s[end+2:]
+	default:
+		v, _, _ = strings.Cut(s, "#")
+		return strings.TrimSpace(v), true
+	}
+	rest = strings.TrimSpace(rest)
+	return v, rest == "" || rest[0] == '#'
+}
+
+// get prints one field from details.toml.
+func get(profile, field string) string {
+	d, err := details(profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	v, ok := d[field]
+	if !ok {
+		return "error: no field " + field + " in details.toml"
+	}
+	if v == "" {
+		return "error: " + field + " is empty in details.toml"
+	}
+	return v
+}

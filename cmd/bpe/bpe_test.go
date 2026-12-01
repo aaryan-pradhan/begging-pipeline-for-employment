@@ -93,3 +93,47 @@ func TestOnlyProgressAndClosedCarryANote(t *testing.T) {
 		}
 	}
 }
+
+// exampleWorld is fakeWorld with a copy of the committed example profile
+// (Asha Rao, a made-up student) as its profile folder.
+func exampleWorld(t *testing.T) world {
+	w := fakeWorld(t)
+	w.Profile = filepath.Join(t.TempDir(), "profile")
+	if err := os.CopyFS(w.Profile, os.DirFS("../../example-profile")); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// write puts text into a file under the profile folder.
+func write(t *testing.T, w world, name, text string) {
+	if err := os.WriteFile(filepath.Join(w.Profile, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetPrintsOneField(t *testing.T) {
+	w := exampleWorld(t)
+	for field, want := range map[string]string{"name": "Asha Rao", "emails.offcampus": "asha.rao@example.com", "dob": "2004-03-14"} {
+		if out, code := bpe(w, "get", field); out != want+"\n" || code != 0 {
+			t.Errorf("get %s: got %q (exit %d), want %q (exit 0)", field, out, code, want)
+		}
+	}
+}
+
+func TestGetUnknownOrEmptyFieldIsAnError(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "details.toml", "name = \"\"\ncity = 'Pune' # home\n[emails]\noffcampus = \"a@example.com\"\n")
+	for field, want := range map[string]string{
+		"name":   "error: name is empty in details.toml\n",
+		"pet":    "error: no field pet in details.toml\n",
+		"emails": "error: no field emails in details.toml\n",
+	} {
+		if out, code := bpe(w, "get", field); out != want || code != 1 {
+			t.Errorf("get %s: got %q (exit %d), want %q (exit 1)", field, out, code, want)
+		}
+	}
+	if out, _ := bpe(w, "get", "city"); out != "Pune\n" {
+		t.Errorf("get city: got %q, want %q", out, "Pune\n")
+	}
+}
