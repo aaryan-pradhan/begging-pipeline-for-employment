@@ -195,9 +195,10 @@ func backup(profile, subject string, names ...string) string {
 	}
 	var addErr error
 	for _, f := range files {
-		// A file neither on disk nor tracked fails too, but has nothing to commit.
 		if _, err := git(append([]string{"add", "-A", "--"}, literal([]string{f})...)...); err != nil {
-			if _, statErr := os.Lstat(filepath.Join(profile, f)); statErr == nil {
+			// A file neither on disk nor tracked fails too, but has nothing to commit.
+			_, statErr := os.Lstat(filepath.Join(profile, f))
+			if tracked, _ := git(append([]string{"ls-files", "--"}, literal([]string{f})...)...); statErr == nil || len(tracked) > 0 {
 				addErr = err
 				break
 			}

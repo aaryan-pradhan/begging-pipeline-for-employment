@@ -964,3 +964,15 @@ func TestTextRemovedUnderALinkedCVFolderIsCommitted(t *testing.T) {
 		t.Fatalf("last commit has %q, want both removed texts", files)
 	}
 }
+
+func TestAFailedAddOfARemovedFileWarns(t *testing.T) {
+	w, _ := profileRepo(t)
+	if out, code := bpe(w, "setup"); code != 0 { // commits the text it extracts
+		t.Fatalf("setup: got %q (exit %d)", out, code)
+	}
+	write(t, w, ".git/index.lock", "") // say a git app is busy with the index
+	w.Pdftotext = "false"              // every extraction fails, so setup removes the old text
+	if out, _ := bpe(w, "setup"); !strings.Contains(out, "\nwarning: profile/ not backed up: git add: ") {
+		t.Fatalf("got %q, want a git add warning", out)
+	}
+}
