@@ -126,12 +126,6 @@ func AddMessages(path, address, validity string, ms []Message) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	null := func(s string) any {
-		if s == "" {
-			return nil
-		}
-		return s
-	}
 	last, added := 0, 0
 	for _, m := range ms {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO messages (account, uid, thread_id, message_id, in_reply_to, sender, subject, snippet, date, class, firm, start)
@@ -196,4 +190,35 @@ func anys(ss []string) []any {
 		out[i] = s
 	}
 	return out
+}
+
+// Review is one draft in the review queue. Firm and CV are "" when unset.
+type Review struct {
+	ID                                                           int
+	Channel, Firm, Person, CV, Why, Draft, Text, Status, Created string
+}
+
+// AddReview queues r as pending, its draft and text both r.Text, and
+// returns its id.
+func AddReview(path string, r Review) (int, error) {
+	db, err := open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	res, err := db.Exec("INSERT INTO reviews (channel, firm, person, cv, why, draft, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		r.Channel, null(r.Firm), r.Person, null(r.CV), r.Why, r.Text, r.Text, r.Created)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	return int(id), err
+}
+
+// null stores "" as NULL.
+func null(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

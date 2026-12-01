@@ -35,3 +35,16 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   uidvalidity TEXT NOT NULL,
   last_uid INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY,
+  channel TEXT NOT NULL,
+  firm TEXT,  -- NULL for a reply in a thread
+  person TEXT NOT NULL,
+  cv TEXT,
+  why TEXT,
+  draft TEXT NOT NULL,  -- the text as first queued; an edit changes only text
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'sent', 'dropped', 'failed')),
+  created_at TEXT NOT NULL
+);
