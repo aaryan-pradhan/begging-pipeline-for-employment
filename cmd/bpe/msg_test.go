@@ -83,3 +83,14 @@ func TestLongMessagesAreFlagged(t *testing.T) {
 		t.Errorf("a 200-char invite: got %q (exit %d), want ok", out, code)
 	}
 }
+
+func TestLabelLinesAreFlaggedExceptInForms(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Hi Ann,", "Hook: Hi Ann,", 1), "label: Hook:", "CV_Quant")
+	wantViolation(t, w, "dm", "-", "**Body:** "+goodDM, "label: **Body:")
+	wantViolation(t, w, "dm", "-", "subject: hiring\n"+goodDM, "label: subject:")
+	form := "{\n \"Subject\": \"Finance\",\n \"Note to the recruiter\": \"None\"\n}"
+	if out, code := checkDraft(t, w, "form", "-", form); out != "ok\n" || code != 0 {
+		t.Errorf("form answers: got %q (exit %d), want ok", out, code)
+	}
+}

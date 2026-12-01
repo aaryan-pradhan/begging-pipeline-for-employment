@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,6 +14,10 @@ import (
 var maxWords = map[string]int{"email": 100, "dm": 50, "inmail": 50}
 
 const maxInviteChars = 200
+
+// label matches a line that starts with a draft's scaffolding, like
+// "Hook:" or "**Body:**", left in by mistake.
+var label = regexp.MustCompile(`(?im)^\W*(?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[^:\n]{0,10}:`)
 
 // msgCheck checks a draft before it is queued for review:
 // bpe msg check <channel> <firm|-> <file> [CV]. It prints one line per
@@ -29,6 +34,11 @@ func msgCheck(w world, args []string) string {
 		_, body, _ = strings.Cut(text, "\n")
 	}
 	var v []string
+	if channel != "form" { // a form's answers are JSON keyed by its labels
+		for _, m := range label.FindAllString(body, -1) {
+			v = append(v, "label: "+strings.TrimSpace(m))
+		}
+	}
 	if n := len(strings.Fields(body)); maxWords[channel] > 0 && n > maxWords[channel] {
 		v = append(v, fmt.Sprintf("%d words > %d for %s", n, maxWords[channel], channel))
 	}
