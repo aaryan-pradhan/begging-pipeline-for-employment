@@ -39,28 +39,20 @@ const usage = `usage:
 // run executes one command and returns its exit code: 1 when the output
 // starts with "error", 2 for an unknown command.
 func run(args []string, out io.Writer, w world) int {
-	var msg, subject string
-	var changed []string // the files in profile/ a write may have changed
+	var msg string
 	switch {
 	case len(args) >= 8 && len(args) <= 9 && args[0] == "add" && args[1] == "applications":
 		msg = addApplication(w, args[2:])
-		subject, changed = "Log application: "+args[2], []string{"bpe.db"}
 	case len(args) == 2 && args[0] == "get":
 		msg = get(w.Profile, args[1])
 	case len(args) == 4 && args[0] == "answer" && args[1] == "add":
 		msg = addAnswer(w.Profile, args[2], args[3])
-		subject, changed = "Save answer: "+args[2], []string{"answers.md"}
 	case len(args) >= 2 && args[0] == "answer-map":
 		msg = answerMap(w.Profile, args[1:])
 	case len(args) == 2 && args[0] == "answer" && args[1] != "add":
 		msg = answer(w.Profile, args[1])
 	case len(args) == 1 && args[0] == "setup":
 		msg = setup(w)
-		subject = "Extract CV text"
-		for _, pdf := range cvs(w.Profile) {
-			rel, _ := filepath.Rel(w.Profile, textOf(pdf))
-			changed = append(changed, rel)
-		}
 	case len(args) == 1 && args[0] == "check":
 		msg = check(w)
 	default:
@@ -68,9 +60,6 @@ func run(args []string, out io.Writer, w world) int {
 		return 2
 	}
 	fmt.Fprintln(out, msg)
-	if warning := backup(w.Profile, subject, changed); warning != "" {
-		fmt.Fprintln(out, warning)
-	}
 	if strings.HasPrefix(msg, "error") {
 		return 1
 	}
@@ -94,7 +83,7 @@ func addApplication(w world, args []string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	return "added: " + strings.Join(f, " | ")
+	return "added: " + strings.Join(f, " | ") + backup(w.Profile, "Log application: "+f[1], "bpe.db")
 }
 
 // check checks the student's setup, then runs the contributor checks in
@@ -130,9 +119,10 @@ func check(w world) string {
 
 // backup commits the given files in profile/ when profile/ is its own git
 // repository and they changed, then pushes when it has a remote, so the
-// student's data keeps a history. It returns a warning line when git
-// fails, and the write itself still stands.
-func backup(profile, subject string, files []string) string {
+// student's data keeps a history. Each verb calls it after a write that
+// succeeded. It returns "" or, when git fails, a newline and one warning
+// line; the write itself still stands.
+func backup(profile, subject string, files ...string) string {
 	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
 		return ""
 	}
@@ -162,14 +152,15 @@ func backup(profile, subject string, files []string) string {
 		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
 		subject = strings.TrimSpace(string(r[:50]))
 	}
-	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")...)...); err != nil {
-		return "warning: profile/ not backed up: git commit: " + why(err)
+	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
+	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, paths...)...); err != nil {
+		return "\nwarning: profile/ not backed up: git commit: " + why(err)
 	}
 	if remotes, _ := git("remote"); len(remotes) == 0 {
 		return ""
 	}
 	if _, err := git("push", "-q"); err != nil {
-		return "warning: profile/ committed but not pushed: " + why(err)
+		return "\nwarning: profile/ committed but not pushed: " + why(err)
 	}
 	return ""
 }

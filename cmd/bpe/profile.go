@@ -187,7 +187,7 @@ func addAnswer(profile, question, ans string) string {
 	if err := os.Rename(path+".tmp", path); err != nil {
 		return "error: " + err.Error()
 	}
-	return "answer: " + q
+	return "answer: " + q + backup(profile, "Save answer: "+q, "answers.md")
 }
 
 var (
@@ -277,10 +277,11 @@ func setup(w world) string {
 	if len(pdfs) == 0 {
 		return noCVs
 	}
-	var fails, done []string
+	var fails, done, written []string
 	for _, pdf := range pdfs {
 		txt := textOf(pdf)
 		rel, _ := filepath.Rel(w.Profile, txt)
+		written = append(written, rel) // extracted, or its old text removed
 		if b, err := exec.Command(w.Pdftotext, "-layout", pdf, txt).CombinedOutput(); err != nil {
 			os.Remove(txt) // never leave an older CV's text behind
 			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+newlines.ReplaceAllString(strings.TrimSpace(string(b)+" "+err.Error()), " "))
@@ -291,7 +292,7 @@ func setup(w world) string {
 			done = append(done, "extracted: "+filepath.ToSlash(rel))
 		}
 	}
-	return strings.Join(append(fails, done...), "\n")
+	return strings.Join(append(fails, done...), "\n") + backup(w.Profile, "Extract CV text", written...)
 }
 
 // required are the details.toml fields every student fills in, and

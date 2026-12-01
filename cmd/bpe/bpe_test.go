@@ -765,3 +765,13 @@ func TestWithoutAProfileRepoNothingIsCommittedOrSaid(t *testing.T) {
 		t.Fatalf("project repository has staged %q, want nothing", out)
 	}
 }
+
+func TestAFailedWriteCommitsNothing(t *testing.T) {
+	w, git := profileRepo(t)
+	if out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/2", "CV_Software", "done"); code != 1 {
+		t.Fatalf("got %q (exit %d), want an error (exit 1)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "1" {
+		t.Fatalf("commits = %s, want only the first: a refused application backs nothing up", n)
+	}
+}
