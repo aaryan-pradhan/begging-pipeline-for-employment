@@ -192,4 +192,5 @@ A GitHub Action builds `bpe` for macOS and Linux (and Windows, untested) on each
   1. The author makes a private copy, imports their old database with a one-off script that is never committed, and keeps their profile in a private repository.
   2. The old private pipeline repository and its stale share script are deleted.
 - **Similar tools:** Tsenta and Sorce (YC) and ApplyPilot (open source) automate applying. This project differs in four ways: it covers campus portals, referrals and cold outreach; it puts a human review before every send; it runs inside Claude Code; and anyone can fork and extend it.
+- **Port source:** port only from the `.claude/skills/` folder of the author's private `apply` repository, the live copy. The older `timetable` copy is frozen and stale (it still has the dropped launchd sensor and lacks `erp.js`), so never port from it.
 - **Ticket order:** build in thin vertical slices, riskiest first. The first slice is the `bpe` entry point, the store and one fake-sample test, wired into CI.
