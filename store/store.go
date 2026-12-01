@@ -308,3 +308,58 @@ func LogSend(path, status string, s Send) error {
 func HandledReviews(path, day string) ([]Review, error) {
 	return reviews(path, "WHERE status != 'pending' AND substr(created_at, 1, 10) = ?", day)
 }
+
+// Used is what day's sends (YYYY-MM-DD) took of each daily limit: new
+// firms (first reached that day by invite, dm, inmail or email, whatever
+// the case of the name), invites, dms and InMails, and emails. A failed
+// send counts, as it may have gone out.
+func Used(path, day string) (map[string]int, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var f, i, d, e int
+	err = db.QueryRow(`SELECT
+		(SELECT count(*) FROM (SELECT 1 FROM sends WHERE channel IN ('invite', 'dm', 'inmail', 'email') AND firm IS NOT NULL
+			GROUP BY firm COLLATE NOCASE HAVING substr(min(sent_at), 1, 10) = ?1)),
+		(SELECT count(*) FROM sends WHERE channel = 'invite' AND substr(sent_at, 1, 10) = ?1),
+		(SELECT count(*) FROM sends WHERE channel IN ('dm', 'inmail') AND substr(sent_at, 1, 10) = ?1),
+		(SELECT count(*) FROM sends WHERE channel = 'email' AND substr(sent_at, 1, 10) = ?1)`, day).Scan(&f, &i, &d, &e)
+	return map[string]int{"firms": f, "invite": i, "dm": d, "email": e}, err
+}
+
+// Limits is every daily limit the student set.
+func Limits(path string) (map[string]int, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT name, n FROM limits")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var name string
+		var n int
+		if err := rows.Scan(&name, &n); err != nil {
+			return nil, err
+		}
+		out[name] = n
+	}
+	return out, rows.Err()
+}
+
+// SetLimit sets daily limit name to n.
+func SetLimit(path, name string, n int) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO limits (name, n) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET n = excluded.n", name, n)
+	return err
+}

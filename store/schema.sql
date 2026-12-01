@@ -58,3 +58,5 @@ CREATE TABLE IF NOT EXISTS sends (
   result TEXT NOT NULL,  -- sent, or failed: <why>; a failed send counts against the limits, as it may have gone out
   sent_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS limits (name TEXT PRIMARY KEY, n INTEGER NOT NULL CHECK (n >= 0));
