@@ -27,6 +27,6 @@ Built `cmd/bpe`: one `run(args, out, world)` entry point, `add applications` and
 - `go build ./cmd/bpe` gives the `bpe` binary. The module path is the GitHub repo, so main lives in `cmd/bpe`, not the repo root.
 - The world holds only the profile folder and the clock for now. The network and the mailbox join it with the tickets that first use them, so no interface is guessed before its first caller.
 - `add applications` always logs channel `off`, as the apply store did. The database is `profile/bpe.db`.
-- The status vocabulary and the dedupe rule are CHECK and UNIQUE in `schema.sql`, as in the apply store. `progress` and `closed` take an optional note after `:`.
+- The status vocabulary and the dedupe rule are CHECK and UNIQUE in `schema.sql`, as in the apply store. `progress` and `closed` require a note after `:`, and the other statuses refuse one. This is stricter than the apply store, which let any status carry a note, and it matches the vocabulary above.
 - A missing `profile/` folder is a plain error that says to run from the project folder. bpe does not create the folder, so running it from the wrong place leaves no stray `profile/` behind.
 - `check` runs in the project folder, which is the parent of `profile/`.
