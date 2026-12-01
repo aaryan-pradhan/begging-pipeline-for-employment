@@ -15,7 +15,7 @@ Number order is safe: every ticket's blockers have lower numbers.
 
 - [x] 01-tracer-bpe-store-ci (merged in PR #1)
 
-- [ ] 02-profile-lookups-setup-diagnostics
+- [x] 02-profile-lookups-setup-diagnostics
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/02-profile-lookups-setup-diagnostics.md
