@@ -405,6 +405,7 @@ func TestProgressMailKeepsTheStartItNames(t *testing.T) {
 		{"2026-11-17", "Interview Date: 5 Dec 2026 at 10:00 AM IST", "2026-12-05T10:00"}, // an invite's own Date line is no header
 		{"2026-11-17", "Round 2\nDate: 5 Dec 2026, 10:00 AM\nVenue: online", "2026-12-05T10:00"},
 		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"}, // no year, more than 30 days back: next year
+		{"2026-12-10", "Interview on 10 Nov at 3 pm", "2026-11-10T15:00"},   // exactly 30 days back: this year
 		{"2026-11-17", "The window opens 25 Nov 2026.", "2026-11-25"},
 		{"2026-11-17", "Results by 30 Nov. The test is on 21 Nov 2026 at 10:00 am.", "2026-11-21T10:00"},
 		{"2026-11-17", "Please take it this week.", ""},
