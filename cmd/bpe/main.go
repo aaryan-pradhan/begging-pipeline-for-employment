@@ -35,7 +35,7 @@ const usage = `usage:
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
   bpe setup   extract each CV's text beside its PDF in profile/cv/
-  bpe check   gofmt, go vet and all tests`
+  bpe check   what is missing from the setup, then gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
 // starts with "error", 2 for an unknown command.
@@ -55,7 +55,7 @@ func run(args []string, out io.Writer, w world) int {
 	case len(args) == 1 && args[0] == "setup":
 		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
-		msg = check(filepath.Dir(w.Profile))
+		msg = check(w)
 	default:
 		fmt.Fprintln(out, usage)
 		return 2
@@ -109,10 +109,11 @@ func addApplication(db *sql.DB, now time.Time, args []string) string {
 	return "added: " + strings.Join(f, " | ")
 }
 
-// check runs the contributor checks in the project folder: gofmt, go vet
-// and all tests. It prints one error line per failure, or "ok".
-func check(dir string) string {
-	var fails []string
+// check checks the student's setup, then runs the contributor checks in
+// the project folder: gofmt, go vet and all tests. It prints one error
+// line per failure, or "ok".
+func check(w world) string {
+	dir, fails := filepath.Dir(w.Profile), setupProblems(w)
 	sh := func(name string, args ...string) (string, bool) {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir

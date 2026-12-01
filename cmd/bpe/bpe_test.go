@@ -76,7 +76,7 @@ func TestCheckFailsOnAnUnformattedFile(t *testing.T) {
 		}
 	}
 	out, code := bpe(w, "check")
-	if !strings.HasPrefix(out, "error: gofmt: x.go needs formatting") || code != 1 {
+	if !strings.Contains(out, "error: gofmt: x.go needs formatting\n") || code != 1 {
 		t.Fatalf("got %q (exit %d), want a gofmt error naming x.go (exit 1)", out, code)
 	}
 }
@@ -95,12 +95,19 @@ func TestOnlyProgressAndClosedCarryANote(t *testing.T) {
 }
 
 // exampleWorld is fakeWorld with a copy of the committed example profile
-// (Asha Rao, a made-up student) as its profile folder.
+// (Asha Rao, a made-up student) as its profile folder, inside a throwaway
+// project folder holding one tiny Go package for check's Go checks.
 func exampleWorld(t *testing.T) world {
 	w := fakeWorld(t)
-	w.Profile = filepath.Join(t.TempDir(), "profile")
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
 	if err := os.CopyFS(w.Profile, os.DirFS("../../example-profile")); err != nil {
 		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x.go": "package x\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") // a fake: "pdftotext -layout in out" writes "text of in"
 	if err := os.WriteFile(w.Pdftotext, []byte("#!/bin/sh\necho \"text of $2\" > \"$3\"\n"), 0o755); err != nil {
@@ -197,7 +204,54 @@ func TestSetupWithoutPdftotextSaysHowToInstallIt(t *testing.T) {
 	w := exampleWorld(t)
 	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext")
 	out, code := bpe(w, "setup")
-	if want := "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)\n"; out != want || code != 1 {
+	if want := noPdftotextLine + "\n"; out != want || code != 1 {
 		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
 }
+
+func TestCheckPassesOnTheExampleProfileAfterSetup(t *testing.T) {
+	w := exampleWorld(t)
+	bpe(w, "setup")
+	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want ok (exit 0)", out, code)
+	}
+}
+
+func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spoil func(t *testing.T, w *world)
+		want  string
+	}{
+		{"no profile", func(t *testing.T, w *world) { os.RemoveAll(w.Profile) },
+			"error: no profile/ folder; copy example-profile/ to profile/ and fill it in"},
+		{"missing file", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "stories.md")) },
+			"error: profile/stories.md is missing; copy it from example-profile/ and fill it in"},
+		{"missing field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name = \"Asha Rao\"\n") },
+			"error: details.toml: phone is missing"},
+		{"empty field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "roll = \"\"\n") },
+			"error: details.toml: roll is empty"},
+		{"no CVs", func(t *testing.T, w *world) { os.RemoveAll(filepath.Join(w.Profile, "cv")) },
+			"error: no CV PDFs in profile/cv/"},
+		{"CV without text", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "cv", "CV_Quant.txt")) },
+			"error: cv/CV_Quant.pdf has no extracted text; run bpe setup"},
+		{"secret only in details", func(t *testing.T, w *world) {
+			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+			write(t, *w, "details.toml", string(b)+"MAIL_PASSWORD_CAMPUS = \"example-app-password\"\n")
+			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_PLACEMENT=x\n")
+		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is missing"},
+		{"no pdftotext", func(t *testing.T, w *world) { w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") }, noPdftotextLine},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := exampleWorld(t)
+			bpe(w, "setup")
+			c.spoil(t, &w)
+			out, code := bpe(w, "check")
+			if !strings.Contains("\n"+out, "\n"+c.want+"\n") || code != 1 {
+				t.Fatalf("got %q (exit %d), want a line %q (exit 1)", out, code, c.want)
+			}
+		})
+	}
+}
+
+const noPdftotextLine = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"

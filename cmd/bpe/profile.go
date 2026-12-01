@@ -13,6 +13,8 @@ import (
 	"strings"
 )
 
+var errNoDetails = errors.New("no details.toml in profile/; copy it from example-profile/")
+
 // details reads profile/details.toml into a map from field to value, where
 // a field under [section] is "section.field".
 // ponytail: a TOML subset (key = "string", key = 'literal', bare values,
@@ -20,7 +22,7 @@ import (
 func details(profile string) (map[string]string, error) {
 	b, err := os.ReadFile(filepath.Join(profile, "details.toml"))
 	if err != nil {
-		return nil, errors.New("no details.toml in profile/; copy it from example-profile/")
+		return nil, errNoDetails
 	}
 	m, section := map[string]string{}, ""
 	for i, line := range strings.Split(string(b), "\n") {
@@ -225,4 +227,72 @@ func setup(w world) string {
 		}
 	}
 	return strings.Join(append(fails, done...), "\n")
+}
+
+// required are the details.toml fields every student fills in, and
+// secretKeys the secrets.env keys: one mail app password per account.
+var (
+	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "emails.offcampus", "emails.campus", "emails.placement"}
+	secretKeys = []string{"MAIL_PASSWORD_OFFCAMPUS", "MAIL_PASSWORD_CAMPUS", "MAIL_PASSWORD_PLACEMENT"}
+)
+
+// secrets reads profile/secrets.env, the only place secrets live: one
+// KEY=value per line, # comments.
+func secrets(profile string) (map[string]string, error) {
+	b, err := os.ReadFile(filepath.Join(profile, "secrets.env"))
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && !strings.HasPrefix(k, "#") {
+			m[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return m, nil
+}
+
+// setupProblems is one plain error line per thing missing from the
+// student's setup.
+func setupProblems(w world) []string {
+	var p []string
+	if _, err := exec.LookPath(w.Pdftotext); err != nil {
+		p = append(p, noPdftotext)
+	}
+	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
+		return append(p, "error: no profile/ folder; copy example-profile/ to profile/ and fill it in")
+	}
+	for _, f := range []string{"details.toml", "answers.md", "stories.md", "lessons.md", "firms.md", "secrets.env"} {
+		if _, err := os.Stat(filepath.Join(w.Profile, f)); err != nil {
+			p = append(p, "error: profile/"+f+" is missing; copy it from example-profile/ and fill it in")
+		}
+	}
+	if d, err := details(w.Profile); err == nil {
+		for _, f := range required {
+			if v, ok := d[f]; !ok {
+				p = append(p, "error: details.toml: "+f+" is missing")
+			} else if v == "" {
+				p = append(p, "error: details.toml: "+f+" is empty")
+			}
+		}
+	} else if err != errNoDetails {
+		p = append(p, "error: "+err.Error())
+	}
+	pdfs, _ := filepath.Glob(filepath.Join(w.Profile, "cv", "*.pdf"))
+	if len(pdfs) == 0 {
+		p = append(p, "error: no CV PDFs in profile/cv/")
+	}
+	for _, pdf := range pdfs {
+		if _, err := os.Stat(strings.TrimSuffix(pdf, ".pdf") + ".txt"); err != nil {
+			p = append(p, "error: cv/"+filepath.Base(pdf)+" has no extracted text; run bpe setup")
+		}
+	}
+	if s, err := secrets(w.Profile); err == nil {
+		for _, k := range secretKeys {
+			if s[k] == "" {
+				p = append(p, "error: secrets.env: "+k+" is missing")
+			}
+		}
+	}
+	return p
 }
