@@ -46,15 +46,15 @@ func AddApplication(path string, a Application) error {
 	return err
 }
 
-// Applications is every logged application's firm, role, channel, status
-// and note.
+// Applications is every logged application's firm, role, url, channel,
+// status and note.
 func Applications(path string) ([]Application, error) {
 	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query("SELECT firm, coalesce(role, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
+	rows, err := db.Query("SELECT firm, coalesce(role, ''), coalesce(url, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func Applications(path string) ([]Application, error) {
 	var out []Application
 	for rows.Next() {
 		var a Application
-		if err := rows.Scan(&a.Firm, &a.Role, &a.Channel, &a.Status, &a.Note); err != nil {
+		if err := rows.Scan(&a.Firm, &a.Role, &a.URL, &a.Channel, &a.Status, &a.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -362,4 +362,27 @@ func SetLimit(path, name string, n int) error {
 	defer db.Close()
 	_, err = db.Exec("INSERT INTO limits (name, n) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET n = excluded.n", name, n)
 	return err
+}
+
+// Sends is every send's channel, firm and time, oldest first.
+func Sends(path string) ([]Send, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT channel, coalesce(firm, ''), sent_at FROM sends ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Send
+	for rows.Next() {
+		var s Send
+		if err := rows.Scan(&s.Channel, &s.Firm, &s.At); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }

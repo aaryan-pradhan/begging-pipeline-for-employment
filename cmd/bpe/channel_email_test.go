@@ -83,3 +83,50 @@ func TestSendEmailNeedsTheCVFile(t *testing.T) {
 func TestSendOnAChannelWithNoPlugIn(t *testing.T) {
 	want(t, emailWorld(t, "Asha Rao"), "error: no send for channel dm; want email", 1, "send", "dm", "2")
 }
+
+func TestSendEmailRefusesAFirmAlreadyColdEmailedInApplications(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	if out, code := bpe(w, "add", "applications", "Zeta Capital Partners", "Cold email", "", "mailto:bo@zeta.example.com", "CV_Quant", "submitted"); code != 0 {
+		t.Fatalf("add: %q", out)
+	}
+	want(t, w, "error: already cold-emailed Zeta Capital: mailto:bo@zeta.example.com", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailRefusesAFirmWithAnEarlierEmailSendEvenAFailedOne(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	logSends(t, w, [4]string{"email", "zeta capital", "2026-01-14 09:00:00", "failed: 550 no such user"})
+	want(t, w, "error: already cold-emailed Zeta Capital: sent 2026-01-14 09:00:00", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailRefusesPastTheEmailCap(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	logSends(t, w, [4]string{"email", "Acme", today, "sent"})
+	bpe(w, "caps", "email", "1")
+	want(t, w, "error: email cap reached: 1/1", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailRefusesPastTheNewFirmCap(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	logSends(t, w, [4]string{"dm", "Beta", today, "sent"})
+	bpe(w, "caps", "firms", "1")
+	want(t, w, "error: new-firm cap reached: 1/1", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailToAFirmAlreadyReachedSkipsTheNewFirmCap(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	logSends(t, w, [4]string{"dm", "Zeta Capital", "2026-01-10 09:00:00", "sent"})
+	bpe(w, "caps", "firms", "0")
+	if out, code := bpe(w, "send", "email", "1", "--dry-run"); code != 0 || !strings.HasPrefix(out, "would send:") {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+}
+
+func TestSendEmailGivesEveryRefusal(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bpe(w, "add", "applications", "Zeta Capital", "Cold email", "", "mailto:ann@zeta.example.com", "CV_Quant", "submitted")
+	bpe(w, "caps", "firms", "0")
+	bpe(w, "caps", "email", "0")
+	want(t, w, `error: already cold-emailed Zeta Capital: mailto:ann@zeta.example.com
+error: new-firm cap reached: 0/0
+error: email cap reached: 0/0`, 1, "send", "email", "1", "--dry-run")
+}
