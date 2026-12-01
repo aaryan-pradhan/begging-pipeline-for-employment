@@ -209,9 +209,8 @@ func TestSetupWithoutPdftotextSaysHowToInstallIt(t *testing.T) {
 	}
 }
 
-func TestCheckPassesOnTheExampleProfileAfterSetup(t *testing.T) {
+func TestCheckPassesOnACopyOfTheExampleProfile(t *testing.T) {
 	w := exampleWorld(t)
-	bpe(w, "setup")
 	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
 		t.Fatalf("got %q (exit %d), want ok (exit 0)", out, code)
 	}
@@ -235,7 +234,7 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			"error: no CV PDFs in profile/cv/"},
 		{"CV without text", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "cv", "CV_Quant.txt")) },
 			"error: cv/CV_Quant.pdf has no extracted text; run bpe setup"},
-		{"secret only in details", func(t *testing.T, w *world) {
+		{"secret in details.toml, not secrets.env", func(t *testing.T, w *world) {
 			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
 			write(t, *w, "details.toml", string(b)+"MAIL_PASSWORD_CAMPUS = \"example-app-password\"\n")
 			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_PLACEMENT=x\n")
@@ -244,7 +243,6 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := exampleWorld(t)
-			bpe(w, "setup")
 			c.spoil(t, &w)
 			out, code := bpe(w, "check")
 			if !strings.Contains("\n"+out, "\n"+c.want+"\n") || code != 1 {

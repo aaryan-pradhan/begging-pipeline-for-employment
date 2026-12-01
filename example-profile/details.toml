@@ -4,11 +4,11 @@
 # in secrets.env.
 
 name = "Asha Rao"
-phone = "+91 90000 00001"
+phone = "+91 00000 00001"
 dob = "2004-03-14"            # date of birth, YYYY-MM-DD
 cgpa = "8.42"
 degree = "B.Tech. (Hons.) Computer Science and Engineering"
-roll = "22CS10042"
+roll = "00EX00000"
 college = "IIT Kharagpur"     # picks your college's on-campus plug-in
 city = "Pune"
 timezone = "Asia/Kolkata"
