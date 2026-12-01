@@ -707,3 +707,44 @@ func TestALongCommitSubjectIsCutTo50Characters(t *testing.T) {
 		t.Fatalf("message = %q, want %q", msg, want)
 	}
 }
+
+func TestAWritePushesToTheProfileRemote(t *testing.T) {
+	w, git := profileRepo(t)
+	remote := filepath.Join(t.TempDir(), "profile.git")
+	if out, err := exec.Command("git", "init", "-q", "--bare", remote).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v %s", err, out)
+	}
+	git("remote", "add", "origin", remote)
+	git("push", "-q", "-u", "origin", "HEAD")
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if pushed := git("--git-dir", remote, "log", "-1", "--format=%s"); pushed != "Save answer: Notice period" {
+		t.Fatalf("remote's last commit is %q, want the new answer", pushed)
+	}
+}
+
+func TestAFailedPushOrCommitWarnsButTheWriteStands(t *testing.T) {
+	w, git := profileRepo(t)
+	git("remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	out, code := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || lines[0] != "answer: Notice period" ||
+		!strings.HasPrefix(lines[1], "warning: profile/ committed but not pushed: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer and one push warning (exit 0)", out, code)
+	}
+	if msg := git("log", "-1", "--format=%s"); msg != "Save answer: Notice period" {
+		t.Fatalf("last commit is %q, want the new answer", msg)
+	}
+	hooks := t.TempDir() // a pre-commit hook that refuses every commit
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("config", "core.hooksPath", hooks)
+	out, code = bpe(w, "answer", "add", "Relocation", "Yes")
+	if want := "answer: Relocation\nwarning: profile/ not backed up: git commit: exit status 1\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	if b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md")); !strings.Contains(string(b), "- Relocation: Yes") {
+		t.Fatalf("answers.md lost the answer: %q", b)
+	}
+}

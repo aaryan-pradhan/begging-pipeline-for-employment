@@ -68,7 +68,9 @@ func run(args []string, out io.Writer, w world) int {
 		return 2
 	}
 	fmt.Fprintln(out, msg)
-	backup(w.Profile, subject, changed)
+	if warning := backup(w.Profile, subject, changed); warning != "" {
+		fmt.Fprintln(out, warning)
+	}
 	if strings.HasPrefix(msg, "error") {
 		return 1
 	}
@@ -127,25 +129,47 @@ func check(w world) string {
 }
 
 // backup commits the given files in profile/ when profile/ is its own git
-// repository and they changed, so the student's data keeps a history.
-func backup(profile, subject string, files []string) {
+// repository and they changed, then pushes when it has a remote, so the
+// student's data keeps a history. It returns a warning line when git
+// fails, and the write itself still stands.
+func backup(profile, subject string, files []string) string {
 	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
-		return
+		return ""
 	}
 	git := func(args ...string) ([]byte, error) {
-		return exec.Command("git", append([]string{"-C", profile}, args...)...).Output()
+		cmd := exec.Command("git", append([]string{"-C", profile}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // a push never waits on a password prompt
+		return cmd.Output()
+	}
+	why := func(err error) string { // git's first line of complaint
+		var e *exec.ExitError
+		if errors.As(err, &e) {
+			if line, _, _ := strings.Cut(strings.TrimSpace(string(e.Stderr)), "\n"); line != "" {
+				return line
+			}
+		}
+		return err.Error()
 	}
 	for _, f := range files {
 		git("add", "-A", "--", f) // fails only for a file that is neither on disk nor tracked: nothing to commit
 	}
 	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, files...)...)
 	if err != nil || len(staged) == 0 {
-		return
+		return ""
 	}
 	subject = strings.Join(strings.Fields(subject), " ") // one line, even from a multi-line answer
 	if r := []rune(subject); len(r) > 50 {
 		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
 		subject = strings.TrimSpace(string(r[:50]))
 	}
-	git(append([]string{"commit", "-q", "-m", subject, "--"}, strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")...)...)
+	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")...)...); err != nil {
+		return "warning: profile/ not backed up: git commit: " + why(err)
+	}
+	if remotes, _ := git("remote"); len(remotes) == 0 {
+		return ""
+	}
+	if _, err := git("push", "-q"); err != nil {
+		return "warning: profile/ committed but not pushed: " + why(err)
+	}
+	return ""
 }
