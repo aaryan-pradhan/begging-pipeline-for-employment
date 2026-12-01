@@ -19,12 +19,13 @@ import (
 // world is everything bpe touches outside itself. The network and the
 // mailbox join it with the tickets that first need them.
 type world struct {
-	Profile string // the profile folder: profile/ under the project folder
-	Now     func() time.Time
+	Profile   string // the profile folder: profile/ under the project folder
+	Now       func() time.Time
+	Pdftotext string // the pdftotext command that extracts CV text
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now}))
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext"}))
 }
 
 const usage = `usage:
@@ -33,6 +34,7 @@ const usage = `usage:
   bpe answer <topic>   the saved answer whose question best matches
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
+  bpe setup   extract each CV's text beside its PDF in profile/cv/
   bpe check   gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
@@ -50,6 +52,8 @@ func run(args []string, out io.Writer, w world) int {
 		msg = answerMap(w.Profile, args[1:])
 	case len(args) == 2 && args[0] == "answer":
 		msg = answer(w.Profile, args[1])
+	case len(args) == 1 && args[0] == "setup":
+		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
 		msg = check(filepath.Dir(w.Profile))
 	default:

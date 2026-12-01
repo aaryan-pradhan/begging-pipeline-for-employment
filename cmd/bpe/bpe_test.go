@@ -102,6 +102,10 @@ func exampleWorld(t *testing.T) world {
 	if err := os.CopyFS(w.Profile, os.DirFS("../../example-profile")); err != nil {
 		t.Fatal(err)
 	}
+	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") // a fake: "pdftotext -layout in out" writes "text of in"
+	if err := os.WriteFile(w.Pdftotext, []byte("#!/bin/sh\necho \"text of $2\" > \"$3\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 
@@ -174,5 +178,26 @@ func TestAnswerMapNeedsHalfCoverageAndPrefersTheClosestWording(t *testing.T) {
 	want := `{"Current employer":null,"Days":null,"Notice period (days)":"30","Passport":"Yes","What is your notice period?":"Immediately"}` + "\n"
 	if out != want || code != 0 {
 		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+}
+
+func TestSetupExtractsEachCVBesideItsPDF(t *testing.T) {
+	w := exampleWorld(t)
+	out, code := bpe(w, "setup")
+	if want := "extracted: cv/CV_Quant.txt\nextracted: cv/CV_Software.txt\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "cv", "CV_Quant.txt"))
+	if want := "text of " + filepath.Join(w.Profile, "cv", "CV_Quant.pdf") + "\n"; string(b) != want {
+		t.Fatalf("CV_Quant.txt is %q, want %q", b, want)
+	}
+}
+
+func TestSetupWithoutPdftotextSaysHowToInstallIt(t *testing.T) {
+	w := exampleWorld(t)
+	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext")
+	out, code := bpe(w, "setup")
+	if want := "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)\n"; out != want || code != 1 {
+		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
 }

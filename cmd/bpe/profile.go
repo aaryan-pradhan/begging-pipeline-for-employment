@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -199,4 +200,29 @@ func answerMap(profile string, labels []string) string {
 		return "error: " + err.Error()
 	}
 	return string(b)
+}
+
+const noPdftotext = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"
+
+// setup prepares the profile: it extracts each CV PDF's text with
+// pdftotext into a .txt beside it. Failures print first.
+func setup(w world) string {
+	if _, err := exec.LookPath(w.Pdftotext); err != nil {
+		return noPdftotext
+	}
+	pdfs, _ := filepath.Glob(filepath.Join(w.Profile, "cv", "*.pdf"))
+	if len(pdfs) == 0 {
+		return "error: no CV PDFs in profile/cv/"
+	}
+	var fails, done []string
+	for _, pdf := range pdfs {
+		txt := strings.TrimSuffix(pdf, ".pdf") + ".txt"
+		rel, _ := filepath.Rel(w.Profile, txt)
+		if b, err := exec.Command(w.Pdftotext, "-layout", pdf, txt).CombinedOutput(); err != nil {
+			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+strings.TrimSpace(string(b)+" "+err.Error()))
+		} else {
+			done = append(done, "extracted: "+filepath.ToSlash(rel))
+		}
+	}
+	return strings.Join(append(fails, done...), "\n")
 }
