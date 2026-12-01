@@ -25,7 +25,11 @@ var homePath = regexp.MustCompile(`(^|[^\w.-])/(Users|home)/[\w.-]+($|[^\w.-])|[
 // email captures an address's domain, and a ':' and path right after it,
 // which make it an SSH git remote (git@github.com:owner/repo), not an
 // address.
-var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(:[\w~./-])?`)
+var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(:[\w~.-]*/)?`)
+
+// imageTypes end an asset name such as logo@2x.png, which looks like an
+// address.
+var imageTypes = map[string]bool{"png": true, "jpg": true, "jpeg": true, "gif": true, "svg": true, "webp": true}
 
 // phone is a mobile or landline number: ten digits, optionally after a
 // country code, run together or split 5-5 (an Indian mobile, starting 6-9),
@@ -63,8 +67,10 @@ func lineProblems(file, line string) []string {
 	if strings.HasPrefix(file, exampleProfile) {
 		return p
 	}
-	for _, m := range email.FindAllStringSubmatch(line, -1) {
-		if m[2] == "" && !fakeDomain(m[1]) {
+	for _, m := range email.FindAllStringSubmatchIndex(line, -1) {
+		domain := line[m[2]:m[3]]
+		remote := m[4] >= 0 || strings.HasSuffix(line[:m[0]], "://") // git@host:path, or ssh://git@host
+		if !remote && !imageTypes[strings.ToLower(domain[strings.LastIndex(domain, ".")+1:])] && !fakeDomain(domain) {
 			p = append(p, "real email address")
 			break
 		}

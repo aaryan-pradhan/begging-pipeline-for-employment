@@ -616,3 +616,14 @@ func TestCheckSparesRangesAndDecimalsButNotE164(t *testing.T) {
 		t.Errorf("got %q, want the E.164 number on line 4 flagged", out)
 	}
 }
+
+func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "git clone ssh://git" + "@github.com/o/r.git\n![logo](img/logo" + "@2x.png)\nhr" + "@acme.in:Ravi\n"})
+	out, _ := bpe(w, "check")
+	if strings.Contains(out, "notes.md:1:") || strings.Contains(out, "notes.md:2:") {
+		t.Errorf("flagged a remote or an image name: %q", out)
+	}
+	if !strings.Contains(out, "error: notes.md:3: real email address\n") {
+		t.Errorf("got %q, want line 3 flagged", out)
+	}
+}
