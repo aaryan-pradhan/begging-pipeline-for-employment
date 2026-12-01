@@ -72,10 +72,12 @@ func mailPoll(w world, args []string) string {
 		return "error: " + err.Error()
 	}
 	for _, from := range senders {
-		srt.people = append(srt.people, address(from))
+		if a := address(from); a != "" {
+			srt.people = append(srt.people, a)
+		}
 	}
 	for k, v := range d {
-		if strings.HasPrefix(k, "emails.") {
+		if strings.HasPrefix(k, "emails.") && v != "" {
 			srt.me = append(srt.me, v)
 		}
 	}
@@ -294,7 +296,7 @@ type parsedMail struct {
 }
 
 var (
-	tags    = regexp.MustCompile(`<[^>]*>`)
+	tags    = regexp.MustCompile(`(?is)<(?:style|script)\b.*?</(?:style|script)>|<!--.*?-->|<[^>]*>`) // a style, script or comment is no text
 	decoder = &mime.WordDecoder{}
 )
 

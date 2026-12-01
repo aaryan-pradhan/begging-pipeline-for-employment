@@ -236,7 +236,7 @@ const month = `(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 
 var (
 	// dateRe is "20 Nov 2026", "20-Nov-2026", "3rd of January" or "Nov 20, 2026"; the year is optional.
-	dateRe = regexp.MustCompile(`(?i)\b(?:(\d{1,2})(?:st|nd|rd|th)?[ -](?:of )?` + month + `(?:[ ,-]+(\d{4}))?|` + month + ` (\d{1,2})(?:st|nd|rd|th)?\b(?:,? (\d{4}))?)`)
+	dateRe = regexp.MustCompile(`(?i)\b(?:(\d{1,2})(?:st|nd|rd|th)?[ -](?:of )?` + month + `(?:[ ,-]+(20\d{2}))?|` + month + ` (\d{1,2})(?:st|nd|rd|th)?\b(?:,? (20\d{2}))?)`) // a year is 20xx: "1530 hrs" is a time
 	// timeRe is a time right after a date: "at 3 pm", ", 05:00 PM", " 18:54".
 	timeRe = regexp.MustCompile(`(?i)^,?\s*(?:at |@ ?|from )?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?`)
 	// zoneRe is a named zone after the time. Upper case only: "ist" is no zone.
@@ -279,12 +279,12 @@ func when(text string, sent time.Time, loc *time.Location) string {
 		if date.Day() != d {
 			continue // 31 Nov
 		}
+		if first == "" {
+			first = date.Format(time.DateOnly) // kept when no date has a good time
+		}
 		rest := text[m[1]:]
 		t := timeRe.FindStringSubmatch(rest)
 		if t == nil || t[2] == "" && t[3] == "" {
-			if first == "" {
-				first = date.Format(time.DateOnly)
-			}
 			continue
 		}
 		h, _ := strconv.Atoi(t[1])

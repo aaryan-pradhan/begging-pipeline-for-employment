@@ -404,8 +404,10 @@ func TestProgressMailKeepsTheStartItNames(t *testing.T) {
 		{"2026-11-17", "See you 21 Nov 2026 at 3 pm.\n\nOn Fri, 6 Nov 2026 at 18:54, Ann <ann@acme.example.com> wrote:\n> Hi", "2026-11-21T15:00"},
 		{"2026-11-17", "Interview Date: 5 Dec 2026 at 10:00 AM IST", "2026-12-05T10:00"}, // an invite's own Date line is no header
 		{"2026-11-17", "Round 2\nDate: 5 Dec 2026, 10:00 AM\nVenue: online", "2026-12-05T10:00"},
-		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"}, // no year, more than 30 days back: next year
-		{"2026-12-10", "Interview on 10 Nov at 3 pm", "2026-11-10T15:00"},   // exactly 30 days back: this year
+		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"},  // no year, more than 30 days back: next year
+		{"2026-12-10", "Interview on 10 Nov at 3 pm", "2026-11-10T15:00"},    // exactly 30 days back: this year
+		{"2026-12-20", "Your interview is on 3 Jan, 1530 hrs", "2027-01-03"}, // a 24-hour time is no year
+		{"2026-11-17", "Assessment on Nov 20, 2026 14:00 PM", "2026-11-20"},  // a bad time keeps its date
 		{"2026-11-17", "The window opens 25 Nov 2026.", "2026-11-25"},
 		{"2026-11-17", "Results by 30 Nov. The test is on 21 Nov 2026 at 10:00 am.", "2026-11-21T10:00"},
 		{"2026-11-17", "Please take it this week.", ""},
@@ -572,5 +574,31 @@ func TestAStalledBatchSaysWhatWasStoredBeforeIt(t *testing.T) {
 	}
 	if got := query(t, w, "SELECT count(*), max(last_uid) FROM messages, mailboxes"); !slices.Equal(got, []string{"50 | 50"}) {
 		t.Fatalf("got %q: want the first batch kept and the next poll to start after it", got)
+	}
+}
+
+func TestAnHTMLOnlyMailIsSortedOnWhatItSays(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	date := time.Date(2026, 1, 10, 9, 15, 0, 0, time.UTC)
+	s.addRaw(offcampus, 1, date, "From: Acme Careers <careers@acme.example.com>\r\nSubject: Your application\r\nDate: Sat, 10 Jan 2026 09:15:00 +0000\r\n"+
+		"Content-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>"+strings.Repeat("p { margin: 0 } ", 100)+"</style>"+
+		"<!--[if mso]><table>"+strings.Repeat("x ", 300)+"</table><![endif]--></head><body><script>var a = 1;</script>"+
+		"<p>Unfortunately, we have decided to move on.</p></body></html>\r\n")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT class FROM messages"); !slices.Equal(got, []string{"rejection"}) {
+		t.Fatalf("got %q: styles, scripts and comments are not the message", got)
+	}
+}
+
+func TestAMailWithNoSenderMakesNoOneKnown(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 1, "2026-01-10", "", "Quick question", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	s.add(offcampus, 2, "2026-01-11", "", "Picks for you", "Read more. Unsubscribe.")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT uid, class FROM messages ORDER BY uid"); !slices.Equal(got, []string{"1 | human-asks", "2 | noise"}) {
+		t.Fatalf("got %q: an empty From line is nobody", got)
 	}
 }
