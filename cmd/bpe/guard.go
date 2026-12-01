@@ -15,8 +15,8 @@ import (
 
 // homePath is a path that only works on one machine: a /Users/<name>/ or
 // /home/<name>/ prefix (not a segment inside a URL or longer path), or one
-// built from the home directory. The [E] and
-// [/] keep this line from matching itself.
+// built from the home directory. The [E] and [/] keep this line from
+// matching itself.
 var homePath = regexp.MustCompile(`(^|[^\w.-])/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
 
 // email captures an address's domain, and a ':' right after it, which
