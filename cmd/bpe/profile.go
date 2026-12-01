@@ -298,7 +298,7 @@ func setup(w world) string {
 // required are the details.toml fields every student fills in, and
 // secretKeys the secrets.env keys: one mail app password per account.
 var (
-	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "emails.offcampus", "emails.campus", "emails.placement"}
+	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "mail_since", "emails.offcampus", "emails.campus", "emails.placement"}
 	secretKeys = []string{"MAIL_PASSWORD_OFFCAMPUS", "MAIL_PASSWORD_CAMPUS", "MAIL_PASSWORD_PLACEMENT"}
 )
 
@@ -350,7 +350,7 @@ func setupProblems(w world) []string {
 	}
 	d, err := details(w.Profile)
 	missingOrEmpty("details.toml", d, err, required)
-	for _, f := range []string{"answers.md", "stories.md", "lessons.md", "firms.md"} {
+	for _, f := range []string{"answers.md", "stories.md", "lessons.md", "firms.md", "mail-rules.md"} {
 		if _, err := readProfileFile(w.Profile, f); err != nil {
 			p = append(p, "error: "+err.Error())
 		}

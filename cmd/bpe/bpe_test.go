@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -255,6 +256,12 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			write(t, *w, "details.toml", string(b)+"MAIL_PASSWORD_CAMPUS = \"example-app-password\"\n")
 			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_PLACEMENT=x\n")
 		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is missing"},
+		{"missing mail rules", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "mail-rules.md")) },
+			"error: profile/mail-rules.md is missing; copy it from example-profile/ and fill it in"},
+		{"no mail_since", func(t *testing.T, w *world) {
+			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+			write(t, *w, "details.toml", regexp.MustCompile(`(?m)^mail_since.*$`).ReplaceAllString(string(b), ""))
+		}, "error: details.toml: mail_since is missing"},
 		{"no pdftotext", func(t *testing.T, w *world) { w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") }, noPdftotextLine},
 	} {
 		t.Run(c.name, func(t *testing.T) {
