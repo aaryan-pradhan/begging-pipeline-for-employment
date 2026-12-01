@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS applications (
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-  account TEXT NOT NULL,  -- the details.toml emails field it came in on, e.g. offcampus
+  account TEXT NOT NULL,  -- the address it came in on, e.g. asha.rao@example.com
   uid INTEGER NOT NULL,
   thread_id TEXT,
   message_id TEXT,

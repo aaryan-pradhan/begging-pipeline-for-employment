@@ -229,7 +229,7 @@ func TestFirstPollFetchesSinceTheProfileDate(t *testing.T) {
 		t.Fatalf("commands %q: want a login, a read-only select and a search since the profile's mail_since", cmds)
 	}
 	if got := query(t, w, "SELECT account, uid, thread_id FROM messages ORDER BY uid"); !slices.Equal(got,
-		[]string{"offcampus | 9 | 1800009", "offcampus | 12 | 1800012"}) {
+		[]string{offcampus + " | 9 | 1800009", offcampus + " | 12 | 1800012"}) {
 		t.Fatalf("messages %q", got)
 	}
 }
@@ -292,7 +292,7 @@ func TestUIDValidityChangeStopsThatAccount(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
 	if got := query(t, w, "SELECT account, uidvalidity, last_uid FROM mailboxes ORDER BY account"); !slices.Equal(got,
-		[]string{"campus | 1 | 4", "offcampus | 1 | 9"}) {
+		[]string{"asha.rao@college.example.org | 1 | 4", offcampus + " | 1 | 9"}) {
 		t.Fatalf("mailboxes %q: the changed account keeps its last UID", got)
 	}
 }
@@ -523,5 +523,22 @@ func TestBackfillMayComeAfterTheAccounts(t *testing.T) {
 	bpe(w, "mail", "poll", "offcampus")
 	if out, code := bpe(w, "mail", "poll", "offcampus", "--backfill"); out != "offcampus 0\n" || code != 0 || s.fetches[len(s.fetches)-1] != 1 {
 		t.Fatalf("got %q (exit %d), fetches %v: want a backfill of offcampus", out, code, s.fetches)
+	}
+}
+
+func TestANewNameForAnAddressRefetchesNothing(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	p := filepath.Join(w.Profile, "details.toml")
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.Replace(string(b), "[links]", "alerts = \"asha.rao@example.com\"\n\n[links]", 1)), 0o644)
+	os.WriteFile(filepath.Join(w.Profile, "secrets.env"), []byte("MAIL_PASSWORD_ALERTS=example-app-password\n"), 0o644)
+	if out, _ := bpe(w, "mail", "poll", "alerts"); out != "alerts 0\n" {
+		t.Fatalf("got %q: the address's mail is already stored", out)
+	}
+	if got := query(t, w, "SELECT count(*) FROM messages"); !slices.Equal(got, []string{"1"}) {
+		t.Fatalf("%q messages, want 1", got)
 	}
 }

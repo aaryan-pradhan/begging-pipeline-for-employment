@@ -120,7 +120,7 @@ func pollAccount(w world, db string, srt *sorter, account, user, pass, since str
 			validity = m[1]
 		}
 	}
-	stored, last, err := store.Mailbox(db, account)
+	stored, last, err := store.Mailbox(db, user) // by address, so renaming a field refetches nothing
 	if err != nil {
 		return 0, err
 	}
@@ -166,7 +166,7 @@ func pollAccount(w world, db string, srt *sorter, account, user, pass, since str
 				ms = append(ms, m)
 			}
 		}
-		n, err := store.AddMessages(db, account, validity, ms) // the first batch also records the UIDVALIDITY
+		n, err := store.AddMessages(db, user, validity, ms) // the first batch also records the UIDVALIDITY
 		if err != nil {
 			return added, err
 		}
