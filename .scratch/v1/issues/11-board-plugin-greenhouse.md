@@ -17,3 +17,5 @@ Port from: the Greenhouse part of the old `boards.py`.
 - [ ] Tests serve a fake Greenhouse response from the fake network and cover: roles listed, no roles meaning no signal, a 404 printing nothing, and firm state unchanged.
 
 ## Comments
+
+**2026-12-01, from ticket 06:** The `firms` table (domain, ATS slug, hiring signal date) doesn't exist yet; ticket 06 needed none of its fields. Create it in store/schema.sql here, the first ticket that writes them.
