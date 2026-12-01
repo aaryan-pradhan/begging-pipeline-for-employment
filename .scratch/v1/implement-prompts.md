@@ -205,7 +205,7 @@ Report:
 - Then tell me in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 07-message-checks
+- [x] 07-message-checks
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/07-message-checks.md
