@@ -774,3 +774,34 @@ func TestAFailedWriteCommitsNothing(t *testing.T) {
 		t.Fatalf("commits = %s, want only the first: a refused application backs nothing up", n)
 	}
 }
+
+func TestASymlinkedAnswersFileCommitsItsTarget(t *testing.T) {
+	w, git := profileRepo(t)
+	if err := os.Mkdir(filepath.Join(w.Profile, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(w.Profile, "answers.md"), filepath.Join(w.Profile, "notes", "answers.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("notes", "answers.md"), filepath.Join(w.Profile, "answers.md")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Move answers into notes")
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "notes/answers.md" {
+		t.Fatalf("last commit has %q, want notes/answers.md", files)
+	}
+}
+
+func TestABrokenProfileRepoWarns(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, ".git", "not a repository\n")
+	out, code := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || lines[0] != "answer: Notice period" ||
+		!strings.HasPrefix(lines[1], "warning: profile/ not backed up: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer and one warning (exit 0)", out, code)
+	}
+}

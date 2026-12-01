@@ -144,7 +144,10 @@ func backup(profile, subject string, files ...string) string {
 		git("add", "-A", "--", f) // fails only for a file that is neither on disk nor tracked: nothing to commit
 	}
 	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, files...)...)
-	if err != nil || len(staged) == 0 {
+	if err != nil {
+		return "\nwarning: profile/ not backed up: git diff: " + why(err)
+	}
+	if len(staged) == 0 {
 		return ""
 	}
 	subject = strings.Join(strings.Fields(subject), " ") // one line, even from a multi-line answer
