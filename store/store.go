@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
+	"strconv"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -45,15 +46,15 @@ func AddApplication(path string, a Application) error {
 	return err
 }
 
-// Applications is every logged application's firm, role, channel, status
-// and note.
+// Applications is every logged application's firm, role, url, channel,
+// status and note.
 func Applications(path string) ([]Application, error) {
 	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query("SELECT firm, coalesce(role, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
+	rows, err := db.Query("SELECT firm, coalesce(role, ''), coalesce(url, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func Applications(path string) ([]Application, error) {
 	var out []Application
 	for rows.Next() {
 		var a Application
-		if err := rows.Scan(&a.Firm, &a.Role, &a.Channel, &a.Status, &a.Note); err != nil {
+		if err := rows.Scan(&a.Firm, &a.Role, &a.URL, &a.Channel, &a.Status, &a.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -126,12 +127,6 @@ func AddMessages(path, address, validity string, ms []Message) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	null := func(s string) any {
-		if s == "" {
-			return nil
-		}
-		return s
-	}
 	last, added := 0, 0
 	for _, m := range ms {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO messages (account, uid, thread_id, message_id, in_reply_to, sender, subject, snippet, date, class, firm, start)
@@ -196,4 +191,199 @@ func anys(ss []string) []any {
 		out[i] = s
 	}
 	return out
+}
+
+// Review is one draft in the review queue. Firm and CV are "" when unset.
+type Review struct {
+	ID                                                           int
+	Channel, Firm, Person, CV, Why, Draft, Text, Status, Created string
+}
+
+// AddReview queues r as pending, its draft and text both r.Text, and
+// returns its id.
+func AddReview(path string, r Review) (int, error) {
+	db, err := open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	res, err := db.Exec("INSERT INTO reviews (channel, firm, person, cv, why, draft, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		r.Channel, null(r.Firm), r.Person, null(r.CV), r.Why, r.Text, r.Text, r.Created)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	return int(id), err
+}
+
+// null stores "" as NULL.
+func null(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// Reviews is every review with one status, oldest first.
+func Reviews(path, status string) ([]Review, error) {
+	return reviews(path, "WHERE status = ?", status)
+}
+
+// reviews is the reviews a WHERE clause picks, oldest first.
+func reviews(path, where string, args ...string) ([]Review, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id, channel, coalesce(firm, ''), person, coalesce(cv, ''), coalesce(why, ''), draft, text, status, created_at
+		FROM reviews `+where+" ORDER BY id", anys(args)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Review
+	for rows.Next() {
+		var r Review
+		if err := rows.Scan(&r.ID, &r.Channel, &r.Firm, &r.Person, &r.CV, &r.Why, &r.Draft, &r.Text, &r.Status, &r.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ReviewByID is review id, and whether there is one.
+func ReviewByID(path string, id int) (Review, bool, error) {
+	rs, err := reviews(path, "WHERE id = ?", strconv.Itoa(id))
+	if err != nil || len(rs) == 0 {
+		return Review{}, false, err
+	}
+	return rs[0], true, nil
+}
+
+// SetReview sets review id's status, and its text unless text is "",
+// at time at.
+func SetReview(path string, id int, status, text, at string) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`UPDATE reviews SET status = ?1, text = coalesce(?2, text),
+		handled_at = CASE WHEN ?1 = 'pending' THEN handled_at ELSE ?3 END WHERE id = ?4`, status, null(text), at, id)
+	return err
+}
+
+// Send is one message that went out, or tried to. Result is "sent" or
+// "failed: <why>".
+type Send struct {
+	ReviewID                        int
+	Channel, Firm, Text, Result, At string
+}
+
+// LogSend closes review s.ReviewID as status (sent or failed) and keeps s,
+// both or neither.
+func LogSend(path, status string, s Send) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE reviews SET status = ?, handled_at = ? WHERE id = ?", status, s.At, s.ReviewID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO sends (review_id, channel, firm, text, result, sent_at) VALUES (?, ?, ?, ?, ?, ?)",
+		s.ReviewID, s.Channel, null(s.Firm), s.Text, s.Result, s.At); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// HandledReviews is every review last handled on day (YYYY-MM-DD).
+func HandledReviews(path, day string) ([]Review, error) {
+	return reviews(path, "WHERE status != 'pending' AND substr(handled_at, 1, 10) = ?", day)
+}
+
+// Used is what day's sends (YYYY-MM-DD) took of each daily limit: new
+// firms (first reached that day by invite, dm, inmail or email, whatever
+// the case of the name), invites, dms and InMails, and emails. A failed
+// send counts, as it may have gone out.
+func Used(path, day string) (map[string]int, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var f, i, d, e int
+	err = db.QueryRow(`SELECT
+		(SELECT count(*) FROM (SELECT 1 FROM sends WHERE channel IN ('invite', 'dm', 'inmail', 'email') AND firm IS NOT NULL
+			GROUP BY firm COLLATE NOCASE HAVING substr(min(sent_at), 1, 10) = ?1)),
+		(SELECT count(*) FROM sends WHERE channel = 'invite' AND substr(sent_at, 1, 10) = ?1),
+		(SELECT count(*) FROM sends WHERE channel IN ('dm', 'inmail') AND substr(sent_at, 1, 10) = ?1),
+		(SELECT count(*) FROM sends WHERE channel = 'email' AND substr(sent_at, 1, 10) = ?1)`, day).Scan(&f, &i, &d, &e)
+	return map[string]int{"firms": f, "invite": i, "dm": d, "email": e}, err
+}
+
+// Limits is every daily limit the student set.
+func Limits(path string) (map[string]int, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT name, n FROM limits")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var name string
+		var n int
+		if err := rows.Scan(&name, &n); err != nil {
+			return nil, err
+		}
+		out[name] = n
+	}
+	return out, rows.Err()
+}
+
+// SetLimit sets daily limit name to n.
+func SetLimit(path, name string, n int) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec("INSERT INTO limits (name, n) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET n = excluded.n", name, n)
+	return err
+}
+
+// Sends is every send's channel, firm and time, oldest first.
+func Sends(path string) ([]Send, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT channel, coalesce(firm, ''), sent_at FROM sends ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Send
+	for rows.Next() {
+		var s Send
+		if err := rows.Scan(&s.Channel, &s.Firm, &s.At); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }

@@ -25,10 +25,11 @@ type world struct {
 	IMAP        string        // the mailbox: an IMAP server's host:port, spoken to over TLS
 	TLS         *tls.Config   // nil trusts the system's certificates
 	IMAPTimeout time.Duration // how long the mailbox may stay silent
+	SMTP        string        // the outbox: an SMTP server's host:port, spoken to over TLS
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext", IMAP: "imap.gmail.com:993", IMAPTimeout: 60 * time.Second}))
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext", IMAP: "imap.gmail.com:993", SMTP: "smtp.gmail.com:465", IMAPTimeout: 60 * time.Second}))
 }
 
 const usage = `usage:
@@ -41,6 +42,13 @@ const usage = `usage:
   bpe firms <state>   every known firm in that state, one per line
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
   bpe msg check <channel> <firm|-> <file> [CV]   one line per problem in a draft, or ok; channel: email, dm, inmail, invite, reply, form or campus
+  bpe review   every pending draft, wrapped at 80, or 0
+  bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>   queue a draft for the student's yes, if it passes bpe msg check
+  bpe review approve|drop <id>...   bpe review edit <id> <file>   (stays pending; the draft is kept; checks run again)
+  bpe review sent|failed <id> [why]   log a send of an approved review that no plug-in sent
+  bpe review day [date]   that day's handled reviews, draft vs final where the student edited
+  bpe caps [firms|invite|dm|email <n>]   today's use of each daily limit; set one
+  bpe send <channel> <id> [--dry-run]   send an approved review, or show what would go; channel: email
   bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
@@ -73,6 +81,12 @@ func run(args []string, out io.Writer, w world) int {
 	case len(args) >= 5 && len(args) <= 6 && args[0] == "msg" && args[1] == "check":
 		msg = msgCheck(w, args[2:])
 		failed = msg != "ok"
+	case (len(args) == 3 || len(args) == 4 && args[3] == "--dry-run") && args[0] == "send":
+		msg = send(w, args[1:])
+	case (len(args) == 1 || len(args) == 3) && args[0] == "caps":
+		msg = caps(w, args[1:])
+	case len(args) >= 1 && args[0] == "review" && reviewArity(args[1:]):
+		msg = review(w, args[1:])
 	default:
 		fmt.Fprintln(out, usage)
 		return 2

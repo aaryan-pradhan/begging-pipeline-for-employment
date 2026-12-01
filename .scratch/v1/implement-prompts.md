@@ -243,7 +243,7 @@ Report:
 - Then tell me in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 08-review-queue-caps-email
+- [x] 08-review-queue-caps-email
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/08-review-queue-caps-email.md

@@ -35,3 +35,29 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   uidvalidity TEXT NOT NULL,
   last_uid INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY,
+  channel TEXT NOT NULL,
+  firm TEXT,  -- NULL for a reply in a thread
+  person TEXT NOT NULL,
+  cv TEXT,
+  why TEXT,
+  draft TEXT NOT NULL,  -- the text as first queued; an edit changes only text
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'sent', 'dropped', 'failed')),
+  created_at TEXT NOT NULL,
+  handled_at TEXT  -- when it last left pending: approved, dropped, sent or failed
+);
+
+CREATE TABLE IF NOT EXISTS sends (
+  id INTEGER PRIMARY KEY,
+  review_id INTEGER REFERENCES reviews (id),
+  channel TEXT NOT NULL,
+  firm TEXT,
+  text TEXT,
+  result TEXT NOT NULL,  -- sent, or failed: <why>; a failed send counts against the limits, as it may have gone out
+  sent_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS limits (name TEXT PRIMARY KEY, n INTEGER NOT NULL CHECK (n >= 0));
