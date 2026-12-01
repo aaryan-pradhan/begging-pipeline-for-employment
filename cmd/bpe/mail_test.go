@@ -231,3 +231,66 @@ func TestFirstPollFetchesSinceTheProfileDate(t *testing.T) {
 		t.Fatalf("messages %q", got)
 	}
 }
+
+func TestNextPollFetchesOnlyAboveTheLastUID(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	if out, _ := bpe(w, "mail", "poll", "offcampus"); out != "offcampus 0\n" {
+		t.Fatalf("a poll with nothing new printed %q, want %q", out, "offcampus 0\n")
+	}
+	s.add(offcampus, 15, "2026-01-14", "Bo Chan <bo@globex.example.com>", "Hi", "Any news?")
+	if out, _ := bpe(w, "mail", "poll", "offcampus"); out != "offcampus 1\n" {
+		t.Fatalf("got %q, want %q", out, "offcampus 1\n")
+	}
+	if cmds := s.commands(); !slices.Contains(cmds, "UID SEARCH UID 10:*") || slices.Contains(cmds, "UID FETCH 9,15 (X-GM-THRID BODY.PEEK[])") {
+		t.Fatalf("commands %q: want a search above the stored last UID", cmds)
+	}
+}
+
+func TestPollFetchesInBatchesOfFifty(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	for uid := 1; uid <= 120; uid++ {
+		s.add(offcampus, uid, "2026-01-10", "Ann Lee <ann@acme.example.com>", fmt.Sprint("Mail ", uid), "Are you free for a call?")
+	}
+	if out, _ := bpe(w, "mail", "poll", "offcampus"); out != "offcampus 120\n" {
+		t.Fatalf("got %q, want %q", out, "offcampus 120\n")
+	}
+	if !slices.Equal(s.fetches, []int{50, 50, 20}) {
+		t.Fatalf("fetch sizes %v, want [50 50 20]", s.fetches)
+	}
+}
+
+func TestBackfillRefetchesSinceTheProfileDate(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	out, code := bpe(w, "mail", "poll", "--backfill", "offcampus")
+	if out != "offcampus 0\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q: a refetch stores nothing twice", out, code, "offcampus 0\n")
+	}
+	if cmds := s.commands(); slices.Index(cmds[1:], "UID SEARCH SINCE 01-Jan-2026") < 0 || s.fetches[len(s.fetches)-1] != 1 {
+		t.Fatalf("commands %q: want the backfill to search since mail_since again and refetch", cmds)
+	}
+}
+
+func TestUIDValidityChangeStopsThatAccount(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	s.boxes[offcampus].validity = "2"
+	s.add(offcampus, 30, "2026-01-14", "Bo Chan <bo@globex.example.com>", "Hi", "Any news?")
+	s.add("asha.rao@college.example.org", 4, "2026-01-14", "Cy Dee <cy@initech.example.com>", "Hi", "Any news?")
+	out, code := bpe(w, "mail", "poll", "offcampus", "campus")
+	if want := "error: offcampus: UIDVALIDITY changed 1 -> 2, so its UIDs no longer match the stored mail; nothing fetched\ncampus 1\n"; out != want || code != 1 {
+		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+	if got := query(t, w, "SELECT account, uidvalidity, last_uid FROM mailboxes ORDER BY account"); !slices.Equal(got,
+		[]string{"campus | 1 | 4", "offcampus | 1 | 9"}) {
+		t.Fatalf("mailboxes %q: the changed account keeps its last UID", got)
+	}
+}
