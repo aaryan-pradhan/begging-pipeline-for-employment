@@ -1,0 +1,84 @@
+// Command bpe is the pipeline's one command. Every verb runs through run,
+// so tests drive it exactly as a user does, with a fake world.
+package main
+
+import (
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// world is everything bpe touches outside itself. The network and the
+// mailbox join it with the tickets that first need them.
+type world struct {
+	Profile string // the profile folder: profile/ under the project folder
+	Now     func() time.Time
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now}))
+}
+
+const usage = `usage:
+  bpe add applications <firm> <role> <city> <url> <cv> <status> [remarks]`
+
+// run executes one command and returns its exit code: 1 when the output
+// starts with "error", 2 for an unknown command.
+func run(args []string, out io.Writer, w world) int {
+	var msg string
+	switch {
+	case len(args) >= 8 && len(args) <= 9 && args[0] == "add" && args[1] == "applications":
+		msg = withDB(w, func(db *sql.DB) string { return addApplication(db, w.Now(), args[2:]) })
+	default:
+		fmt.Fprintln(out, usage)
+		return 2
+	}
+	fmt.Fprintln(out, msg)
+	if strings.HasPrefix(msg, "error") {
+		return 1
+	}
+	return 0
+}
+
+//go:embed schema.sql
+var schema string
+
+// withDB opens the database inside the profile folder, creating it on first use.
+func withDB(w world, f func(*sql.DB) string) string {
+	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	defer db.Close()
+	if _, err := db.Exec(schema); err != nil {
+		return "error: " + err.Error()
+	}
+	return f(db)
+}
+
+// addApplication logs one off-campus application:
+// <firm> <role> <city> <url> <cv> <status> [remarks].
+func addApplication(db *sql.DB, now time.Time, a []string) string {
+	f := append([]string{now.Format(time.DateOnly)}, a...)
+	if len(f) < 8 {
+		f = append(f, "")
+	}
+	status, note, hasNote := strings.Cut(f[6], ":")
+	var n any
+	if hasNote {
+		n = note
+	}
+	_, err := db.Exec(`INSERT INTO applications (applied_at, firm, role, city, url, cv, status, note, remarks, channel)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'off')`, f[0], f[1], f[2], f[3], f[4], f[5], status, n, f[7])
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return "added: " + strings.Join(f, " | ")
+}
