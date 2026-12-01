@@ -159,8 +159,8 @@ func addAnswer(profile, question, ans string) string {
 		return "error: " + err.Error()
 	}
 	path := filepath.Join(profile, "answers.md")
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real // keep a symlinked answers.md a symlink
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target // keep a symlinked answers.md a symlink
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -249,14 +249,16 @@ const (
 )
 
 // cvs lists the CV PDFs in profile/cv/ (.pdf in any case, skipping
-// hidden files like macOS's ._ copies); each one's text goes beside it.
+// hidden files like macOS's ._ copies and following symlinks); each
+// one's text goes beside it.
 func cvs(profile string) []string {
 	dir := filepath.Join(profile, "cv")
 	entries, _ := os.ReadDir(dir)
 	var pdfs []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
-			pdfs = append(pdfs, filepath.Join(dir, e.Name()))
+		path := filepath.Join(dir, e.Name())
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && !strings.HasPrefix(e.Name(), ".") && strings.EqualFold(filepath.Ext(e.Name()), ".pdf") {
+			pdfs = append(pdfs, path)
 		}
 	}
 	return pdfs
@@ -329,13 +331,11 @@ func setupProblems(w world) []string {
 	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
 		return append(p, "error: no profile/ folder; copy example-profile/ to profile/ and fill it in")
 	}
-	unread := map[string]bool{}
-	for _, f := range []string{"details.toml", "answers.md", "stories.md", "lessons.md", "firms.md", "secrets.env"} {
-		if _, err := readProfileFile(w.Profile, f); err != nil {
-			p, unread[f] = append(p, "error: "+err.Error()), true
+	missingOrEmpty := func(file string, m map[string]string, err error, keys []string) {
+		if err != nil {
+			p = append(p, "error: "+err.Error())
+			return
 		}
-	}
-	missingOrEmpty := func(file string, m map[string]string, keys []string) {
 		for _, k := range keys {
 			if v, ok := m[k]; !ok {
 				p = append(p, "error: "+file+": "+k+" is missing")
@@ -344,11 +344,11 @@ func setupProblems(w world) []string {
 			}
 		}
 	}
-	if !unread["details.toml"] {
-		if d, err := details(w.Profile); err != nil {
+	d, err := details(w.Profile)
+	missingOrEmpty("details.toml", d, err, required)
+	for _, f := range []string{"answers.md", "stories.md", "lessons.md", "firms.md"} {
+		if _, err := readProfileFile(w.Profile, f); err != nil {
 			p = append(p, "error: "+err.Error())
-		} else {
-			missingOrEmpty("details.toml", d, required)
 		}
 	}
 	pdfs := cvs(w.Profile)
@@ -363,9 +363,7 @@ func setupProblems(w world) []string {
 			p = append(p, "error: cv/"+filepath.Base(pdf)+" changed since its text was extracted; run bpe setup")
 		}
 	}
-	if !unread["secrets.env"] {
-		s, _ := secrets(w.Profile)
-		missingOrEmpty("secrets.env", s, secretKeys)
-	}
+	s, err := secrets(w.Profile)
+	missingOrEmpty("secrets.env", s, err, secretKeys)
 	return p
 }

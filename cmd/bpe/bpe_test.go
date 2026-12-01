@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -305,12 +307,23 @@ func TestSetupTakesUpperCasePDFsAndSkipsOtherFiles(t *testing.T) {
 	os.Rename(filepath.Join(cv, "CV_Quant.pdf"), filepath.Join(cv, "CV_Quant.PDF"))
 	os.WriteFile(filepath.Join(cv, "._CV_Quant.pdf"), []byte("macOS metadata"), 0o644)
 	os.Mkdir(filepath.Join(cv, "old.pdf"), 0o755)
-	if out, _ := bpe(w, "setup"); out != "extracted: cv/CV_Quant.txt\n" {
+	os.Symlink(filepath.Join(cv, "CV_Quant.PDF"), filepath.Join(cv, "CV_Linked.pdf"))
+	if out, _ := bpe(w, "setup"); out != "extracted: cv/CV_Linked.txt\nextracted: cv/CV_Quant.txt\n" {
 		t.Fatalf("got %q", out)
 	}
 }
 
-func TestAnswerToAnEmptyTopicOrIntoAnEmptyFile(t *testing.T) {
+func TestFailedSetupLeavesNoOldTextBehind(t *testing.T) {
+	w := exampleWorld(t)
+	bpe(w, "setup")
+	w.Pdftotext = "false"
+	bpe(w, "setup")
+	if _, err := os.Stat(filepath.Join(w.Profile, "cv", "CV_Quant.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old CV text kept after a failed setup: %v", err)
+	}
+}
+
+func TestAnswerAndAnswerAddEdgeCases(t *testing.T) {
 	w := exampleWorld(t)
 	if out, code := bpe(w, "answer", " "); out != "error: no answer for  \n" || code != 1 {
 		t.Fatalf("empty topic: got %q (exit %d)", out, code)
@@ -324,6 +337,16 @@ func TestAnswerToAnEmptyTopicOrIntoAnEmptyFile(t *testing.T) {
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("answers.md mode is %v, want it kept at 0600", fi.Mode().Perm())
+	}
+	elsewhere := filepath.Join(t.TempDir(), "answers.md")
+	os.Rename(path, elsewhere)
+	os.Symlink(elsewhere, path)
+	bpe(w, "answer", "add", "Q2", "B")
+	if fi, _ := os.Lstat(path); fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("answers.md is no longer a symlink")
+	}
+	if b, _ := os.ReadFile(elsewhere); string(b) != "- Q: A\n- Q2: B\n" {
+		t.Fatalf("linked answers.md is %q", b)
 	}
 	for _, qa := range [][2]string{{"", "x"}, {"Notice period", " \n"}} {
 		if out, code := bpe(w, "answer", "add", qa[0], qa[1]); out != "error: a question and an answer are both needed\n" || code != 1 {
