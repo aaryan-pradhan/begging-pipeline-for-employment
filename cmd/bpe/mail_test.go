@@ -385,3 +385,28 @@ func TestCorpusClassifiesAllTenClasses(t *testing.T) {
 		t.Fatalf("the corpus covers %d classes, want all 10", len(classes))
 	}
 }
+
+func TestProgressMailKeepsTheStartItNames(t *testing.T) {
+	w := exampleWorld(t) // the example profile's time zone is Asia/Kolkata
+	s := newFakeIMAP(t, &w)
+	cases := []struct{ sent, body, start string }{
+		{"2026-11-17", "The link expires on 19 November 2026 03:00 UTC.", "2026-11-19T08:30"},
+		{"2026-11-17", "Your slot: Nov 20, 2026 at 11:00 PM GMT", "2026-11-21T04:30"},
+		{"2026-11-17", "Starts 20 Nov 2026 5:00 PM IST sharp.", "2026-11-20T17:00"},
+		{"2026-11-17", "---------- Forwarded message --------- Date: Fri, 6 Nov 2026 at 18:54 Test start: 20-Nov-2026, 05:00 PM IST", "2026-11-20T17:00"},
+		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"}, // no year, more than 30 days back: next year
+		{"2026-11-17", "The window opens 25 Nov 2026.", "2026-11-25"},
+		{"2026-11-17", "Results by 30 Nov. The test is on 21 Nov 2026 at 10:00 am.", "2026-11-21T10:00"},
+		{"2026-11-17", "Please take it this week.", ""},
+	}
+	for i, c := range cases {
+		s.add(offcampus, i+1, c.sent, "Acme Talent <talent@acme.example.com>", "Acme online assessment", c.body)
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	got := query(t, w, "SELECT class, start FROM messages ORDER BY uid")
+	for i, c := range cases {
+		if want := "progress | " + c.start; i >= len(got) || got[i] != want {
+			t.Errorf("%q: got %q, want %q", c.body, append(got, "")[min(i, len(got))], want)
+		}
+	}
+}

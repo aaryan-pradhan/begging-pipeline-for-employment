@@ -60,7 +60,10 @@ func mailPoll(w world, args []string) string {
 		}
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
-	srt := sorter{}
+	srt := sorter{now: w.Now()}
+	if srt.loc, err = time.LoadLocation(d["timezone"]); err != nil {
+		return "error: details.toml: timezone must be a zone like Asia/Kolkata"
+	}
 	if srt.rules, err = loadMailRules(w.Profile); err != nil {
 		return "error: " + err.Error()
 	}
@@ -336,6 +339,8 @@ type sorter struct {
 	rules *mailRules
 	me    []string // the student's own addresses
 	firms []string // every logged firm
+	loc   *time.Location
+	now   time.Time // a mail without a date was sent now
 }
 
 // ingest reads one raw mail into a message, sorted, with the firm it is
@@ -354,8 +359,12 @@ func (srt *sorter) ingest(raw string) store.Message {
 	} else {
 		msg.Snippet = m.body
 	}
+	sent := srt.now
 	if !m.date.IsZero() {
-		msg.Date = m.date.UTC().Format(time.RFC3339)
+		msg.Date, sent = m.date.UTC().Format(time.RFC3339), m.date
+	}
+	if msg.Class == "progress" {
+		msg.Start = when(m.subject+"\n"+m.body, sent, srt.loc)
 	}
 	return msg
 }

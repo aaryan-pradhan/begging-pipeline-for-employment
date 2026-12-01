@@ -6,7 +6,9 @@ import (
 	"net/mail"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -221,4 +223,81 @@ func wholeWord(text, word string) bool {
 		}
 		i = j + 1
 	}
+}
+
+const month = `(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`
+
+var (
+	// dateRe is "20 Nov 2026", "20-Nov-2026", "3rd of January" or "Nov 20, 2026"; the year is optional.
+	dateRe = regexp.MustCompile(`(?i)\b(?:(\d{1,2})(?:st|nd|rd|th)?[ -](?:of )?` + month + `(?:[ ,-]+(\d{4}))?|` + month + ` (\d{1,2})(?:st|nd|rd|th)?\b(?:,? (\d{4}))?)`)
+	// timeRe is a time right after a date: "at 3 pm", ", 05:00 PM", " 18:54".
+	timeRe = regexp.MustCompile(`(?i)^,?\s*(?:at |@ ?|from )?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?`)
+	// zoneRe is a named zone after the time. Upper case only: "ist" is no zone.
+	zoneRe = regexp.MustCompile(`^\s*\(?(UTC|GMT|HKT|SGT|BST|CET|EST|EDT|IST)\b`)
+	// quotedRe is a forwarded or quoted mail's own date line, which names no new date.
+	quotedRe = regexp.MustCompile(`(?i)\b(?:date|sent):[^\n]*?\d{1,2}:\d{2}|\bon [^\n]{0,80}? wrote:`)
+	zones    = map[string]int{"UTC": 0, "GMT": 0, "HKT": 480, "SGT": 480, "BST": 60, "CET": 60, "EST": -300, "EDT": -240, "IST": 330}
+)
+
+// when is the start a mail names, in loc: the first date that has a time,
+// else the first date, as "2006-01-02T15:04" or "2006-01-02", else "". A
+// date without a year takes sent's, or the next year's when it would fall
+// more than 30 days before sent: "3 Jan" in December is next January.
+func when(text string, sent time.Time, loc *time.Location) string {
+	text = quotedRe.ReplaceAllString(text, " ")
+	sent = sent.In(loc)
+	first := ""
+	for _, m := range dateRe.FindAllStringSubmatchIndex(text, -1) {
+		g := func(i int) string {
+			if m[2*i] < 0 {
+				return ""
+			}
+			return text[m[2*i]:m[2*i+1]]
+		}
+		day, mon, year := g(1), g(2), g(3)
+		if day == "" {
+			day, mon, year = g(5), g(4), g(6)
+		}
+		mm, _ := time.Parse("Jan", strings.ToUpper(mon[:1])+strings.ToLower(mon[1:3]))
+		d, _ := strconv.Atoi(day)
+		y, _ := strconv.Atoi(year)
+		if y == 0 {
+			y = sent.Year()
+			if time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc).Before(sent.AddDate(0, 0, -30)) {
+				y++
+			}
+		}
+		date := time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc)
+		if date.Day() != d {
+			continue // 31 Nov
+		}
+		rest := text[m[1]:]
+		t := timeRe.FindStringSubmatch(rest)
+		if t == nil || t[2] == "" && t[3] == "" {
+			if first == "" {
+				first = date.Format(time.DateOnly)
+			}
+			continue
+		}
+		h, _ := strconv.Atoi(t[1])
+		mi, _ := strconv.Atoi(t[2])
+		if ap := strings.ToLower(t[3]); ap != "" {
+			if h < 1 || h > 12 {
+				continue
+			}
+			h %= 12
+			if ap[0] == 'p' {
+				h += 12
+			}
+		}
+		if h > 23 || mi > 59 {
+			continue
+		}
+		at := date.Add(time.Duration(h)*time.Hour + time.Duration(mi)*time.Minute)
+		if z := zoneRe.FindStringSubmatch(rest[len(t[0]):]); z != nil {
+			at = time.Date(y, mm.Month(), d, h, mi, 0, 0, time.FixedZone(z[1], zones[z[1]]*60)).In(loc)
+		}
+		return at.Format("2006-01-02T15:04")
+	}
+	return first
 }
