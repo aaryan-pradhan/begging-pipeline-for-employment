@@ -630,3 +630,43 @@ func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
 		t.Errorf("got %q, want line 3 flagged", out)
 	}
 }
+
+// profileRepo is exampleWorld whose profile folder is its own git
+// repository with everything committed, and git runs git there.
+func profileRepo(t *testing.T) (world, func(args ...string) string) {
+	w := exampleWorld(t)
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", w.Profile}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("config", "user.name", "Asha Rao")
+	git("config", "user.email", "asha@example.com")
+	git("add", ".")
+	git("commit", "-q", "-m", "Start profile")
+	return w, git
+}
+
+func TestAWriteCommitsOnlyTheFilesItChanged(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, "stories.md", "a story still being written\n")
+	if out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted"); code != 0 {
+		t.Fatalf("add: got %q (exit %d)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want 2", n)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "bpe.db" {
+		t.Fatalf("last commit has %q, want only bpe.db", files)
+	}
+	if msg := git("log", "-1", "--format=%B"); msg != "Log application: Acme" {
+		t.Fatalf("message = %q, want %q", msg, "Log application: Acme")
+	}
+	if dirty := git("status", "--porcelain"); dirty != "M stories.md" {
+		t.Fatalf("status = %q, want stories.md left uncommitted", dirty)
+	}
+}

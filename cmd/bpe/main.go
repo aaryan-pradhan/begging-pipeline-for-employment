@@ -39,10 +39,12 @@ const usage = `usage:
 // run executes one command and returns its exit code: 1 when the output
 // starts with "error", 2 for an unknown command.
 func run(args []string, out io.Writer, w world) int {
-	var msg string
+	var msg, subject string
+	var changed []string // the files in profile/ a write may have changed
 	switch {
 	case len(args) >= 8 && len(args) <= 9 && args[0] == "add" && args[1] == "applications":
 		msg = addApplication(w, args[2:])
+		subject, changed = "Log application: "+args[2], []string{"bpe.db"}
 	case len(args) == 2 && args[0] == "get":
 		msg = get(w.Profile, args[1])
 	case len(args) == 4 && args[0] == "answer" && args[1] == "add":
@@ -60,6 +62,7 @@ func run(args []string, out io.Writer, w world) int {
 		return 2
 	}
 	fmt.Fprintln(out, msg)
+	backup(w.Profile, subject, changed)
 	if strings.HasPrefix(msg, "error") {
 		return 1
 	}
@@ -115,4 +118,19 @@ func check(w world) string {
 		return "ok"
 	}
 	return strings.Join(fails, "\n")
+}
+
+// backup commits the given files in profile/ when profile/ is its own git
+// repository and they changed, so the student's data keeps a history.
+func backup(profile, subject string, files []string) {
+	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
+		return
+	}
+	git := func(args ...string) error {
+		return exec.Command("git", append([]string{"-C", profile}, args...)...).Run()
+	}
+	if git(append([]string{"add", "--"}, files...)...) != nil || git(append([]string{"diff", "--cached", "--quiet", "--"}, files...)...) == nil {
+		return
+	}
+	git(append([]string{"commit", "-q", "-m", subject, "--"}, files...)...)
 }
