@@ -55,6 +55,29 @@ func review(w world, args []string) string {
 			return "error: " + err.Error()
 		}
 		return "review " + strconv.Itoa(id) + " pending" + backup(w.Profile, "Queue review "+strconv.Itoa(id), "bpe.db")
+	case "day": // what the student dropped and changed: the evidence for lessons
+		day := w.Now().Format(time.DateOnly)
+		if len(args) > 1 {
+			day = args[1]
+		}
+		rs, err := store.HandledReviews(db, day)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		var out []string
+		one := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+		for _, r := range rs {
+			out = append(out, fmt.Sprintf("[%d] %s", r.ID, dots(r.Status, r.Person, r.Firm, r.Channel)))
+			if d, t := one(r.Draft), one(r.Text); d != t {
+				out = append(out, "    draft: "+d, "    final: "+t)
+			} else {
+				out = append(out, "    text: "+t)
+			}
+		}
+		if out == nil {
+			return "0"
+		}
+		return strings.Join(out, "\n")
 	case "sent", "failed": // a send no plug-in records, like a form the student submitted
 		r, msg := approved(db, args[1], "")
 		if msg != "" {

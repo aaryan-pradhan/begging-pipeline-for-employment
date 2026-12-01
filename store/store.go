@@ -302,3 +302,9 @@ func LogSend(path, status string, s Send) error {
 	}
 	return tx.Commit()
 }
+
+// HandledReviews is every review created on day (YYYY-MM-DD) that is no
+// longer pending.
+func HandledReviews(path, day string) ([]Review, error) {
+	return reviews(path, "WHERE status != 'pending' AND substr(created_at, 1, 10) = ?", day)
+}

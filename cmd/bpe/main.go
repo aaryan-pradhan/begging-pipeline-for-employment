@@ -45,6 +45,7 @@ const usage = `usage:
   bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>   queue a draft for the student's yes, if it passes bpe msg check
   bpe review approve|drop <id>...   bpe review edit <id> <file>   (stays pending; the draft is kept; checks run again)
   bpe review sent|failed <id> [why]   log a send of an approved review that no plug-in sent
+  bpe review day [date]   that day's handled reviews, draft vs final where the student edited
   bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 

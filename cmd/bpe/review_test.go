@@ -234,3 +234,26 @@ func TestReviewSentNeedsAnApprovedRow(t *testing.T) {
 		t.Fatalf("sends: %q", got)
 	}
 }
+
+func TestReviewDayShowsDraftAndFinalOnlyWhereTheyDiffer(t *testing.T) {
+	w := cvWorld(t)
+	want(t, w, "review 1 pending", 0, "review", "add", "dm", "Beta", "Bo Chen", "-", "x", draft(t, "Hi Bo,\nis the desk hiring?"))
+	want(t, w, "review 2 pending", 0, "review", "add", "dm", "Gamma", "Cy Diaz", "-", "x", draft(t, "Hi Cy,\nare you hiring?"))
+	want(t, w, "review 3 pending", 0, "review", "add", "dm", "Delta", "Di Eng", "-", "x", draft(t, "Hi Di, is your team hiring?"))
+	want(t, w, "review 1 pending (edited)", 0, "review", "edit", "1", draft(t, "Hi Bo,\nis your desk hiring a junior?"))
+	want(t, w, "review 1 approved", 0, "review", "approve", "1")
+	want(t, w, "review 1 failed", 0, "review", "failed", "1", "no reply box")
+	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
+	want(t, w, `[1] failed · Bo Chen · Beta · dm
+    draft: Hi Bo, is the desk hiring?
+    final: Hi Bo, is your desk hiring a junior?
+[2] dropped · Cy Diaz · Gamma · dm
+    text: Hi Cy, are you hiring?`, 0, "review", "day")
+}
+
+func TestReviewDayWithNoneThatDayPrintsZero(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
+	want(t, w, "0", 0, "review", "day", "2026-01-14")
+}
