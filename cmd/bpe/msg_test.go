@@ -94,3 +94,18 @@ func TestLabelLinesAreFlaggedExceptInForms(t *testing.T) {
 		t.Errorf("form answers: got %q (exit %d), want ok", out, code)
 	}
 }
+
+func TestFlatteryAndFillerAreFlagged(t *testing.T) {
+	w := cvWorld(t)
+	for _, c := range []struct{ add, want string }{
+		{"I admire your work.", `flattery: "admire"`},
+		{"I Hope You are well.", `flattery: "hope you"`},
+		{"I’d love to chat.", `flattery: "i'd love"`},
+		{"Just checking in on this.", `flattery: "just checking in"`},
+		{"I'm a huge fan of the desk.", `flattery: "huge fan"`},
+		{"Your fund — a rare fit.", `flattery: "—"`},
+	} {
+		wantViolation(t, w, "dm", "-", goodDM+" "+c.add, c.want)
+	}
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "(can start now)", "(excited to start)", 1), `flattery: "excited"`, "CV_Quant")
+}

@@ -19,6 +19,12 @@ const maxInviteChars = 200
 // "Hook:" or "**Body:**", left in by mistake.
 var label = regexp.MustCompile(`(?im)^\W*(?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[^:\n]{0,10}:`)
 
+// flattery is phrases that read as flattery, filler or AI-written, matched
+// anywhere in the draft, ignoring case.
+var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", "leverage", "i'd love", "bumping", "gently",
+	"quick update", "just checking in", "rare fit", "excited", "no worries", "no pressure", "totally understand", "sorry to",
+	"admire", "impressive", "big fan", "huge fan", "amazing", "incredible", "love what you"}
+
 // msgCheck checks a draft before it is queued for review:
 // bpe msg check <channel> <firm|-> <file> [CV]. It prints one line per
 // violation, or "ok".
@@ -37,6 +43,12 @@ func msgCheck(w world, args []string) string {
 	if channel != "form" { // a form's answers are JSON keyed by its labels
 		for _, m := range label.FindAllString(body, -1) {
 			v = append(v, "label: "+strings.TrimSpace(m))
+		}
+	}
+	lower := strings.ReplaceAll(strings.ToLower(text), "’", "'") // a curly apostrophe too
+	for _, f := range flattery {
+		if strings.Contains(lower, f) {
+			v = append(v, fmt.Sprintf("flattery: %q", f))
 		}
 	}
 	if n := len(strings.Fields(body)); maxWords[channel] > 0 && n > maxWords[channel] {
