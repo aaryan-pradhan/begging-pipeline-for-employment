@@ -20,24 +20,24 @@ Prose above the first section is fine.
 - Example Capital: rejected twice off-campus
 
 ## B
-- Graviton: big HFT, branch-restricted
-- JP Morgan Chase: quant role branch-restricted
-- General Atlantic: growth equity
-- Intel: hardware roles only
-- Jane Street: puzzles first
+- Quillon: big HFT, branch-restricted
+- KL Harbor Trust: quant role branch-restricted
+- General Meridian: growth equity
+- Tessel: hardware roles only
+- Vela Street: puzzles first
 
 ## special
-- Squarepoint: a friend refers me; no other route
+- Brightwater: a friend refers me; no other route
 
 ## aliases
-- JPMC: JP Morgan Chase
-- J P Morgan: JP Morgan Chase
+- KLHT: KL Harbor Trust
+- K L Harbor: KL Harbor Trust
 
 ## last year
-- Futures First: Trainee Trader
-- Futures First: Physical Design Engineer
-- Astera Labs: Physical Design Engineer
-- Astera Labs: VLSI Intern
+- Northgate Futures: Trainee Trader
+- Northgate Futures: Physical Design Engineer
+- Lumenara Labs: Physical Design Engineer
+- Lumenara Labs: VLSI Intern
 `)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
 	return w
@@ -54,27 +54,27 @@ func firmIs(t *testing.T, w world, name, want string) {
 func TestFirmListsGiveStateAndReason(t *testing.T) {
 	w := firmsWorld(t)
 	firmIs(t, w, "Example Capital", "closed: rejected twice off-campus")
-	firmIs(t, w, "Graviton", "B: big HFT, branch-restricted")
-	firmIs(t, w, "Squarepoint", "special: a friend refers me; no other route")
+	firmIs(t, w, "Quillon", "B: big HFT, branch-restricted")
+	firmIs(t, w, "Brightwater", "special: a friend refers me; no other route")
 }
 
 func TestOneFirmWrittenManyWaysIsOneFirm(t *testing.T) {
 	w := firmsWorld(t)
-	for _, name := range []string{"JPMC", "J P Morgan", "JP MorganChase", "JPMorgan Chase", "jp morgan chase"} {
+	for _, name := range []string{"KLHT", "K L Harbor", "KL HarborTrust", "KLHarbor Trust", "kl harbor trust"} {
 		firmIs(t, w, name, "B: quant role branch-restricted")
 	}
 	firmIs(t, w, "Example Capital Pvt. Ltd.", "closed: rejected twice off-campus")
-	firmIs(t, w, "The Graviton Group", "B: big HFT, branch-restricted")
+	firmIs(t, w, "The Quillon Group", "B: big HFT, branch-restricted")
 }
 
 func TestNamesMatchOnWordPrefixOrADistinctiveFirstWord(t *testing.T) {
 	w := firmsWorld(t)
-	firmIs(t, w, "Graviton Research Capital", "B: big HFT, branch-restricted") // the listed name's words lead
-	firmIs(t, w, "Example", "closed: rejected twice off-campus")               // the asked name's words lead
-	firmIs(t, w, "Squarepoint Tokyo", "special: a friend refers me; no other route")
-	firmIs(t, w, "General Mills", "C: never on campus")        // a generic first word
-	firmIs(t, w, "Jane Doe Bakery", "C: never on campus")      // a first word under 5 chars
-	firmIs(t, w, "Intelligence Factory", "C: never on campus") // a short name never absorbs a longer different one
+	firmIs(t, w, "Quillon Research Capital", "B: big HFT, branch-restricted") // the listed name's words lead
+	firmIs(t, w, "Example", "closed: rejected twice off-campus")              // the asked name's words lead
+	firmIs(t, w, "Brightwater Tokyo", "special: a friend refers me; no other route")
+	firmIs(t, w, "General Oatworks", "C: never on campus")  // a generic first word
+	firmIs(t, w, "Vela Doe Bakery", "C: never on campus")   // a first word under 5 chars
+	firmIs(t, w, "Tesselation Works", "C: never on campus") // a short name never absorbs a longer different one
 }
 
 // campusApp puts one campus-channel application into the fake world's
@@ -105,16 +105,16 @@ func campusApp(t *testing.T, w world, firm, role, status, note string) {
 
 func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	w := firmsWorld(t)
-	campusApp(t, w, "Graviton Research", "QR", "submitted", "")                    // B listed, but campus wins
-	campusApp(t, w, "SQUAREPOINT CAPITAL", "GSD", "closed", "rejected after test") // special still wins
+	campusApp(t, w, "Quillon Research", "QR", "submitted", "")                     // B listed, but campus wins
+	campusApp(t, w, "BRIGHTWATER CAPITAL", "GSD", "closed", "rejected after test") // special still wins
 	campusApp(t, w, "Northwind", "SDE", "closed", "rejected after interview")
 	campusApp(t, w, "Contoso", "SDE", "closed", "not shortlisted")
 	campusApp(t, w, "Fabrikam", "Analyst", "progress", "test on 3 Feb")
 	bpe(w, "add", "applications", "Tailspin", "SDE", "Pune", "https://jobs.example.com/t", "CV_Software", "closed:rejected by mail")
 	bpe(w, "add", "applications", "Wingtip", "SDE", "Pune", "https://jobs.example.com/w", "CV_Software", "submitted")
 
-	firmIs(t, w, "Graviton", "campus: campus application: QR")
-	firmIs(t, w, "Squarepoint", "special: a friend refers me; no other route")
+	firmIs(t, w, "Quillon", "campus: campus application: QR")
+	firmIs(t, w, "Brightwater", "special: a friend refers me; no other route")
 	firmIs(t, w, "Northwind Traders", "closed: campus closed:rejected after interview")
 	firmIs(t, w, "Contoso", "B: campus: not shortlisted")
 	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
@@ -124,32 +124,32 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 
 func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
 	w := firmsWorld(t)
-	firmIs(t, w, "Astera Labs", "C: came last year for hardware/core roles only")
+	firmIs(t, w, "Lumenara Labs", "C: came last year for hardware/core roles only")
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) } // 23:59 on 30 Nov in Kolkata
-	firmIs(t, w, "Futures First", "protected: came last year; connect only until 2026-12-01")
+	firmIs(t, w, "Northgate Futures", "protected: came last year; connect only until 2026-12-01")
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC) } // midnight on 1 Dec in Kolkata
-	firmIs(t, w, "Futures First", "C: came last year, not on campus by 2026-12-01")
+	firmIs(t, w, "Northgate Futures", "C: came last year, not on campus by 2026-12-01")
 	firmIs(t, w, "Zenith Foods", "C: never on campus")
 }
 
 func TestFirmNeedsAPlacementDay(t *testing.T) {
 	w := firmsWorld(t)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\n")
-	if out, code := bpe(w, "firm", "Astera Labs"); out != "error: details.toml: placement_day must be a date like 2026-12-01\n" || code != 1 {
+	if out, code := bpe(w, "firm", "Lumenara Labs"); out != "error: details.toml: placement_day must be a date like 2026-12-01\n" || code != 1 {
 		t.Fatalf("got %q (exit %d), want a placement_day error (exit 1)", out, code)
 	}
 }
 
 func TestFirmsListsEveryKnownFirmInAState(t *testing.T) {
 	w := firmsWorld(t)
-	campusApp(t, w, "Graviton Research", "QR", "submitted", "")
+	campusApp(t, w, "Quillon Research", "QR", "submitted", "")
 	for state, want := range map[string]string{
-		"B":         "General Atlantic\nIntel\nJane Street\nJP Morgan Chase\n", // Graviton has left B for campus
-		"campus":    "Graviton Research\n",
+		"B":         "General Meridian\nKL Harbor Trust\nTessel\nVela Street\n", // Quillon has left B for campus
+		"campus":    "Quillon Research\n",
 		"closed":    "Example Capital\n",
-		"special":   "Squarepoint\n",
-		"protected": "Futures First\n",
-		"C":         "Astera Labs\n",
+		"special":   "Brightwater\n",
+		"protected": "Northgate Futures\n",
+		"C":         "Lumenara Labs\n",
 	} {
 		if out, code := bpe(w, "firms", state); out != want || code != 0 {
 			t.Errorf("bpe firms %s: got %q (exit %d), want %q (exit 0)", state, out, code, want)
