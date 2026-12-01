@@ -135,6 +135,10 @@ func backup(profile, subject string, files ...string) string {
 			env = append(env, kv)
 		}
 	}
+	if abs, err := filepath.Abs(profile); err == nil {
+		// A broken profile/.git must not send git up to a repository above it.
+		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(abs))
+	}
 	env = append(env, "GIT_TERMINAL_PROMPT=0", // git never asks for a password; ssh still may, on a terminal
 		"GIT_LITERAL_PATHSPECS=1") // a CV named CV[1].pdf matches only itself
 	git := func(args ...string) ([]byte, error) {

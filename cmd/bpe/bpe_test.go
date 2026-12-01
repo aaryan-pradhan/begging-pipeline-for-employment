@@ -875,3 +875,16 @@ func TestAFileGitWontAddWarns(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want the row and one warning (exit 0)", out, code)
 	}
 }
+
+func TestAnEmptyProfileGitDirNeverReachesAParentRepo(t *testing.T) {
+	w := exampleWorld(t)
+	project := filepath.Dir(w.Profile) // a repository above profile/ that doesn't ignore it
+	gitIn(t, project, "init", "-q")
+	if err := os.Mkdir(filepath.Join(w.Profile, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if staged := gitIn(t, project, "diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("parent repository has %q staged (output %q), want nothing", staged, out)
+	}
+}
