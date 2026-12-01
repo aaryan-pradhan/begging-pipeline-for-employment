@@ -575,3 +575,10 @@ func TestCheckScansNewFilesButNotIgnoredOnes(t *testing.T) {
 		t.Errorf("got %q, want new.md flagged and the ignored profile spared", out)
 	}
 }
+
+func TestCheckFailsOnADottedPhoneNumber(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "call 555.123." + "4567\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: phone number\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
+	}
+}
