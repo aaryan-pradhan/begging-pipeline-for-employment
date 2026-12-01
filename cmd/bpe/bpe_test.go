@@ -559,3 +559,18 @@ func TestCheckSkipsBinaryFiles(t *testing.T) {
 		t.Errorf("flagged a binary file: %q", out)
 	}
 }
+
+func TestCheckScansNewFilesButNotIgnoredOnes(t *testing.T) {
+	w := gitTree(t, map[string]string{".gitignore": "profile/\n"})
+	dir := filepath.Dir(w.Profile)
+	for name, text := range map[string]string{"new.md": "jane" + "@gmail.com\n", "profile/details.toml": "email = \"jane" + "@gmail.com\"\n"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := bpe(w, "check")
+	if !strings.Contains(out, "error: new.md:1: real email address\n") || strings.Contains(out, "profile/details.toml:") {
+		t.Errorf("got %q, want new.md flagged and the ignored profile spared", out)
+	}
+}

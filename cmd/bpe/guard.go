@@ -72,11 +72,11 @@ func lineProblems(file, line string) []string {
 	return p
 }
 
-// guards scans every file git tracks in the project folder dir for the
-// mistakes a contributor keeps making, one error line per hit. It scans
-// tracked files only, so the gitignored profile/ is never read.
+// guards scans the project folder dir for the mistakes a contributor keeps
+// making, one error line per hit. It scans the files git tracks and new
+// files not yet added, but never ignored ones, so profile/ is never read.
 func guards(dir string) []string {
-	cmd := exec.Command("git", "ls-files", "-z")
+	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if _, statErr := os.Stat(filepath.Join(dir, ".git")); err != nil && statErr != nil {
