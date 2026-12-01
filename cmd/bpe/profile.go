@@ -160,11 +160,14 @@ func addAnswer(profile, question, ans string) string {
 	}
 	path, file := filepath.Join(profile, "answers.md"), "answers.md"
 	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target // keep a symlinked answers.md a symlink
-		if root, err := filepath.EvalSymlinks(profile); err == nil {
-			if rel, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(rel) {
-				file = rel // back up the file that changes, not the link
-			}
+		path = target                       // keep a symlinked answers.md a symlink
+		resolved := func(p string) string { // absolute, links resolved, so profile and target compare
+			p, _ = filepath.Abs(p)
+			p, _ = filepath.EvalSymlinks(p)
+			return p
+		}
+		if rel, err := filepath.Rel(resolved(profile), resolved(target)); err == nil && filepath.IsLocal(rel) {
+			file = rel // back up the file that changes, not the link
 		}
 	}
 	fi, err := os.Stat(path)

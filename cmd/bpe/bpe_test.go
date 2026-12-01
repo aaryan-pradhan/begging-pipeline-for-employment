@@ -836,3 +836,27 @@ func TestABackupTakesFileNamesLiterally(t *testing.T) {
 		t.Fatalf("last commit has %q, want only the extracted text", files)
 	}
 }
+
+func TestAnAbsoluteAnswersLinkUnderARelativeProfileCommitsItsTarget(t *testing.T) {
+	w, git := profileRepo(t)
+	notes := filepath.Join(w.Profile, "notes", "answers.md")
+	if err := os.Mkdir(filepath.Dir(notes), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(w.Profile, "answers.md"), notes); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(notes, filepath.Join(w.Profile, "answers.md")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Move answers into notes")
+	t.Chdir(filepath.Dir(w.Profile)) // run from the project folder, as bpe is meant to be
+	w.Profile = "profile"
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "notes/answers.md" {
+		t.Fatalf("last commit has %q, want notes/answers.md", files)
+	}
+}
