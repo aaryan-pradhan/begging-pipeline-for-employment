@@ -285,6 +285,9 @@ func setup(w world) string {
 			os.Remove(txt) // never leave an older CV's text behind
 			fails = append(fails, "error: "+filepath.ToSlash(rel)+": "+newlines.ReplaceAllString(strings.TrimSpace(string(b)+" "+err.Error()), " "))
 		} else {
+			if fi, err := os.Stat(pdf); err == nil {
+				os.Chtimes(txt, fi.ModTime(), fi.ModTime()) // check compares the two
+			}
 			done = append(done, "extracted: "+filepath.ToSlash(rel))
 		}
 	}

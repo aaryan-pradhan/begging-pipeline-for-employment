@@ -370,3 +370,13 @@ func TestGetSaysWhenDetailsCantBeRead(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+func TestSetupClearsStaleTextForAPDFDatedInTheFuture(t *testing.T) {
+	w := exampleWorld(t)
+	pdf := filepath.Join(w.Profile, "cv", "CV_Quant.pdf")
+	os.Chtimes(pdf, time.Time{}, time.Now().Add(3*time.Hour)) // e.g. unzipped from a zone ahead
+	bpe(w, "setup")
+	if out, _ := bpe(w, "check"); strings.Contains(out, "changed since") {
+		t.Fatalf("setup didn't clear the stale-text error: %q", out)
+	}
+}
