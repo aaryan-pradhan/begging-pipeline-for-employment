@@ -78,3 +78,41 @@ func get(profile, field string) string {
 	}
 	return v
 }
+
+// saved is one line of answers.md: "- <question>: <answer>".
+type saved struct{ q, a string }
+
+// answers reads every saved answer from profile/answers.md. Lines that
+// don't start with "- " (headings, comments) are not answers.
+func answers(profile string) ([]saved, error) {
+	b, err := os.ReadFile(filepath.Join(profile, "answers.md"))
+	if err != nil {
+		return nil, errors.New("no answers.md in profile/; copy it from example-profile/")
+	}
+	var s []saved
+	for _, line := range strings.Split(string(b), "\n") {
+		if q, a, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": "); ok && strings.HasPrefix(line, "- ") {
+			s = append(s, saved{q, strings.TrimSpace(a)})
+		}
+	}
+	return s, nil
+}
+
+// answer prints the saved answer whose question contains the topic, the
+// shortest such question winning as the closest wording.
+func answer(profile, topic string) string {
+	s, err := answers(profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	best, t := -1, strings.ToLower(topic)
+	for i, x := range s {
+		if strings.Contains(strings.ToLower(x.q), t) && (best < 0 || len(x.q) < len(s[best].q)) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return "error: no answer for " + topic
+	}
+	return "- " + s[best].q + ": " + s[best].a
+}

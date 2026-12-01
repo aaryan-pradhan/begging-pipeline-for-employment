@@ -137,3 +137,14 @@ func TestGetUnknownOrEmptyFieldIsAnError(t *testing.T) {
 		t.Errorf("get city: got %q, want %q", out, "Pune\n")
 	}
 }
+
+func TestAnswerPrintsTheSingleBestSavedAnswer(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "# Saved answers\n\n- Notice period in days for an internship: 0\n- Notice period: Immediately\n- Relocation: Yes\n")
+	if out, code := bpe(w, "answer", "Notice"); out != "- Notice period: Immediately\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want the closest wording (exit 0)", out, code)
+	}
+	if out, code := bpe(w, "answer", "pet name"); out != "error: no answer for pet name\n" || code != 1 {
+		t.Fatalf("got %q (exit %d), want no answer (exit 1)", out, code)
+	}
+}
