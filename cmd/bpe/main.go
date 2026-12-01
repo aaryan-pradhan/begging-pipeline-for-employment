@@ -52,6 +52,9 @@ var schema string
 
 // withDB opens the database inside the profile folder, creating it on first use.
 func withDB(w world, f func(*sql.DB) string) string {
+	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
+		return "error: no profile/ folder here; run bpe from the project folder"
+	}
 	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
 	if err != nil {
 		return "error: " + err.Error()

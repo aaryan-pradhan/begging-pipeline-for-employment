@@ -54,3 +54,12 @@ func TestUnknownStatusIsAnError(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want an error line (exit 1)", out, code)
 	}
 }
+
+func TestMissingProfileFolderSaysWhereToRun(t *testing.T) {
+	w := fakeWorld(t)
+	w.Profile = filepath.Join(w.Profile, "profile")
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if want := "error: no profile/ folder here; run bpe from the project folder\n"; out != want || code != 1 {
+		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
