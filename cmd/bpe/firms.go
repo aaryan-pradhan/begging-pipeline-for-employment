@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -131,7 +132,11 @@ func loadFirmSets(w world) (firmSets, error) {
 	for _, a := range s.lists["aliases"] { // raw words, so the order of the lines doesn't matter
 		s.aliases[strings.Join(rawWords(a.name), "")] = rawWords(a.why)
 	}
-	apps, err := store.Applications(filepath.Join(w.Profile, "bpe.db"))
+	db := filepath.Join(w.Profile, "bpe.db")
+	if _, err := os.Stat(db); err != nil { // reading must not create it
+		return firmSets{}, errors.New("the store isn't set up; run bpe setup")
+	}
+	apps, err := store.Applications(db)
 	if err != nil {
 		return firmSets{}, err
 	}

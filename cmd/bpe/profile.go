@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -278,9 +279,15 @@ func cvs(profile string) []string {
 // textOf is where a CV PDF's extracted text lives.
 func textOf(pdf string) string { return strings.TrimSuffix(pdf, filepath.Ext(pdf)) + ".txt" }
 
-// setup prepares the profile: it extracts each CV PDF's text with
+// setup prepares the profile: it sets up the store, then extracts each CV PDF's text with
 // pdftotext into a .txt beside it. Failures print first.
 func setup(w world) string {
+	if err := needProfile(w.Profile); err != nil {
+		return "error: " + err.Error()
+	}
+	if err := store.Init(filepath.Join(w.Profile, "bpe.db")); err != nil {
+		return "error: " + err.Error()
+	}
 	if _, err := exec.LookPath(w.Pdftotext); err != nil {
 		return noPdftotext
 	}

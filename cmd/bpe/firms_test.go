@@ -44,6 +44,7 @@ Prose above the first section is fine.
 - Corvid Systems: Basic Data Mining Analyst
 `)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
+	bpe(w, "setup") // sets up the store
 	return w
 }
 
@@ -174,6 +175,19 @@ func TestFirmVerbsRefuseWithoutAProfile(t *testing.T) {
 		if out, code := bpe(w, args...); out != "error: no profile/ folder here; run bpe from the project folder\n" || code != 1 {
 			t.Errorf("bpe %v: got %q (exit %d), want the no-profile error (exit 1)", args, out, code)
 		}
+	}
+}
+
+func TestFirmVerbsRefuseBeforeSetup(t *testing.T) {
+	w := firmsWorld(t)
+	os.Remove(filepath.Join(w.Profile, "bpe.db"))
+	for _, args := range [][]string{{"firm", "Acme"}, {"firms", "B"}} {
+		if out, code := bpe(w, args...); out != "error: the store isn't set up; run bpe setup\n" || code != 1 {
+			t.Errorf("bpe %v: got %q (exit %d), want the no-store error (exit 1)", args, out, code)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(w.Profile, "bpe.db")); err == nil {
+		t.Error("a refused firm verb created profile/bpe.db")
 	}
 }
 

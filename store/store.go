@@ -68,6 +68,15 @@ func Applications(path string) ([]Application, error) {
 	return out, rows.Err()
 }
 
+// Init creates the database at path with its tables, or leaves it as it is.
+func Init(path string) error {
+	db, err := open(path)
+	if err == nil {
+		db.Close()
+	}
+	return err
+}
+
 // open opens the database at path, creating its tables on first use.
 func open(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", path)

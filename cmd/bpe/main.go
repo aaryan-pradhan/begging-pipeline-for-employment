@@ -40,7 +40,7 @@ const usage = `usage:
   bpe firm <name>   the firm's state and why: special, closed, campus, B, protected or C
   bpe firms <state>   every known firm in that state, one per line
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
-  bpe setup   extract each CV's text beside its PDF in profile/cv/
+  bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
