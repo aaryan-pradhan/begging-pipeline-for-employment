@@ -255,3 +255,18 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 }
 
 const noPdftotextLine = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"
+
+func TestAnswerMapKeepsSymbolsReadable(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "- R&D experience: Yes, <1 year\n")
+	if out, _ := bpe(w, "answer-map", "R&D experience"); out != `{"R&D experience":"Yes, <1 year"}`+"\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestAnswerAddWithoutItsArgumentsPrintsUsage(t *testing.T) {
+	w := exampleWorld(t)
+	if out, code := bpe(w, "answer", "add"); !strings.HasPrefix(out, "usage:") || code != 2 {
+		t.Fatalf("got %q (exit %d), want usage (exit 2)", out, code)
+	}
+}

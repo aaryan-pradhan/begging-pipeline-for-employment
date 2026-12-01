@@ -197,11 +197,13 @@ func answerMap(profile string, labels []string) string {
 			}
 		}
 	}
-	b, err := json.Marshal(m)
-	if err != nil {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // keep "R&D" readable, not "R\u0026D"
+	if err := enc.Encode(m); err != nil {
 		return "error: " + err.Error()
 	}
-	return string(b)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 const noPdftotext = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"

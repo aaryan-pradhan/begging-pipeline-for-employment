@@ -50,7 +50,7 @@ func run(args []string, out io.Writer, w world) int {
 		msg = addAnswer(w.Profile, args[2], args[3])
 	case len(args) >= 2 && args[0] == "answer-map":
 		msg = answerMap(w.Profile, args[1:])
-	case len(args) == 2 && args[0] == "answer":
+	case len(args) == 2 && args[0] == "answer" && args[1] != "add":
 		msg = answer(w.Profile, args[1])
 	case len(args) == 1 && args[0] == "setup":
 		msg = setup(w)
