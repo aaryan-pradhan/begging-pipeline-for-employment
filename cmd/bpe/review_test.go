@@ -87,3 +87,45 @@ func TestReviewAddWithTheWrongNumberOfWordsPrintsUsage(t *testing.T) {
 		}
 	}
 }
+
+// queue puts the email to Ann (review 1) and a DM to Bo at Beta (review 2) in the queue.
+func queue(t *testing.T, w world) {
+	t.Helper()
+	want(t, w, "review 1 pending", 0, "review", "add", "email", "Zeta Capital", ann, "CV_Quant", "runs a vol fund", draft(t, goodEmail))
+	want(t, w, "review 2 pending", 0, "review", "add", "dm", "Beta", "Bo Chen", "-", "alum, desk lead", draft(t, goodDM))
+}
+
+func TestReviewWithNothingPendingPrintsZero(t *testing.T) {
+	want(t, cvWorld(t), "0", 0, "review")
+}
+
+func TestReviewListsPendingDraftsWrappedAt80(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, `[1] Ann Lee <ann@zeta.example.com> · Zeta Capital · email · CV_Quant
+    why: runs a vol fund
+
+Subject: Full-time quant role - Asha Rao (can start now)
+
+Hi Ann,
+
+I build trading research tools. My backtest of a momentum strategy on Asian
+venues returned 12.4% a year at a 3.4 Sharpe.
+
+Are you hiring a junior quant researcher this year? My CV is attached.
+
+Asha
+
+[2] Bo Chen · Beta · dm
+    why: alum, desk lead
+
+Hi Ann, I saw your post on the vol desk. Are you hiring this year? Happy to
+share my CV.`, 0, "review")
+}
+
+func TestReviewKeepsAWordLongerThan80Whole(t *testing.T) {
+	w := cvWorld(t)
+	url := "https://jobs.example.com/" + strings.Repeat("a", 80)
+	want(t, w, "review 1 pending", 0, "review", "add", "dm", "Beta", "Bo Chen", "-", "x", draft(t, "Hi Bo, is this role open? "+url+" Thanks."))
+	want(t, w, "[1] Bo Chen · Beta · dm\n    why: x\n\nHi Bo, is this role open?\n"+url+"\nThanks.", 0, "review")
+}

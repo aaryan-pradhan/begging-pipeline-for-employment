@@ -1,11 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
@@ -17,6 +20,20 @@ func review(w world, args []string) string {
 		return "error: " + err.Error()
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
+	if len(args) == 0 {
+		rs, err := store.Reviews(db, "pending")
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		var items []string
+		for _, r := range rs {
+			items = append(items, fmt.Sprintf("[%d] %s\n    why: %s\n\n%s", r.ID, dots(r.Person, r.Firm, r.Channel, r.CV), r.Why, wrap(r.Text)))
+		}
+		if items == nil {
+			return "0"
+		}
+		return strings.Join(items, "\n\n")
+	}
 	switch args[0] {
 	case "add": // <channel> <firm|-> <who> <CV|-> <why> <file>
 		channel, firm, who, cv, why, file := args[1], args[2], args[3], args[4], args[5], args[6]
@@ -58,4 +75,30 @@ func errorLines(v string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// dots joins the parts that are set with " · ".
+func dots(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · ")
+}
+
+// wrap wraps each line of text at 80 columns, word by word; a word longer
+// than 80, like a URL, stays whole on a line of its own.
+func wrap(text string) string {
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		cur := ""
+		for _, word := range strings.Fields(line) {
+			if cur != "" && utf8.RuneCountInString(cur)+1+utf8.RuneCountInString(word) > 80 {
+				out = append(out, cur)
+				cur = ""
+			}
+			if cur != "" {
+				cur += " "
+			}
+			cur += word
+		}
+		out = append(out, cur)
+	}
+	return strings.Join(out, "\n")
 }

@@ -222,3 +222,32 @@ func null(s string) any {
 	}
 	return s
 }
+
+// Reviews is every review with one status, oldest first.
+func Reviews(path, status string) ([]Review, error) {
+	return reviews(path, "WHERE status = ?", status)
+}
+
+// reviews is the reviews a WHERE clause picks, oldest first.
+func reviews(path, where string, args ...string) ([]Review, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id, channel, coalesce(firm, ''), person, coalesce(cv, ''), coalesce(why, ''), draft, text, status, created_at
+		FROM reviews `+where+" ORDER BY id", anys(args)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Review
+	for rows.Next() {
+		var r Review
+		if err := rows.Scan(&r.ID, &r.Channel, &r.Firm, &r.Person, &r.CV, &r.Why, &r.Draft, &r.Text, &r.Status, &r.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
