@@ -158,7 +158,9 @@ func TestFirmGateRefusesClosedCampusAndProtectedFirms(t *testing.T) {
 	wantViolation(t, w, "email", "Gridline", goodEmail, "firm campus: campus application: SDE", "CV_Quant")
 	protected := "firm protected: came last year; connect only until 2026-12-01"
 	wantViolation(t, w, "dm", "Northgate Futures", goodDM, protected)
-	wantViolation(t, w, "form", "Northgate Futures", "{}", protected)
+	if out, code := checkDraft(t, w, "form", "Northgate Futures", `{"Why us": "Your desk."}`); out != protected+"\n" || code != 1 {
+		t.Errorf("a form to a protected firm: got %q (exit %d), want %q (exit 1)", out, code, protected)
+	}
 	for _, c := range []struct{ channel, firm, draft string }{
 		{"campus", "Gridline", "Apply with CV_Quant"}, // a college-channel message to a campus firm
 		{"form", "Gridline", "{\n \"Why us\": \"Your desk trades Asian venues.\"\n}"},
@@ -177,4 +179,25 @@ func TestAnUnknownChannelIsAnError(t *testing.T) {
 	if want := "error: no channel emial; want email, dm, inmail, invite, reply, form or campus\n"; out != want || code != 1 {
 		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
+}
+
+func TestAClaimInTheSubjectIsChecked(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "(can start now)", "(15.2% returns)", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
+}
+
+func TestACVWithoutTextSaysToRunSetup(t *testing.T) {
+	w := cvWorld(t)
+	if err := os.Remove(filepath.Join(w.Profile, "cv", "CV_Quant.txt")); err != nil {
+		t.Fatal(err)
+	}
+	wantViolation(t, w, "email", "-", goodEmail, "no text for CV_Quant; run bpe setup", "CV_Quant")
+}
+
+func TestOneLineFormAnswersAreNotPlaceholders(t *testing.T) {
+	w := cvWorld(t)
+	if out, code := checkDraft(t, w, "form", "-", `{"Why us": "Your desk."}`); out != "ok\n" || code != 0 {
+		t.Errorf("got %q (exit %d), want ok", out, code)
+	}
+	wantViolation(t, w, "form", "-", `{"Why us": "I like {company}."}`, "placeholder: {company}")
 }

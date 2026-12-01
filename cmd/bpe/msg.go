@@ -33,8 +33,9 @@ var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", 
 	"admire", "impressive", "big fan", "huge fan", "amazing", "incredible", "love what you"}
 
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
-// TODO, TBD, XXX or lorem.
-var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|\{[^{}\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+// TODO, TBD, XXX or lorem. Braces around a quote are JSON, like a form's
+// one-line answers.
+var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
 
 // claim matches a number. Only one with a "." "," or "%" is checked against
 // the CV.
@@ -43,19 +44,23 @@ var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
 
 // cvFacts is the extracted text of CV variant cv (a PDF's name in
 // profile/cv/ without .pdf), or of every variant when cv is "", and
-// whether any PDF matched.
-func cvFacts(profile, cv string) (string, bool) {
+// whether any PDF matched. A PDF without its text is an error.
+func cvFacts(profile, cv string) (string, bool, error) {
 	var b strings.Builder
 	found := false
 	for _, pdf := range cvs(profile) {
-		if cv == "" || strings.TrimSuffix(filepath.Base(pdf), filepath.Ext(pdf)) == cv {
-			t, _ := os.ReadFile(textOf(pdf))
+		name := strings.TrimSuffix(filepath.Base(pdf), filepath.Ext(pdf))
+		if cv == "" || name == cv {
+			t, err := os.ReadFile(textOf(pdf))
+			if err != nil {
+				return "", false, fmt.Errorf("no text for %s; run bpe setup", name)
+			}
 			b.Write(t)
 			b.WriteByte('\n')
 			found = true
 		}
 	}
-	return b.String(), found
+	return b.String(), found, nil
 }
 
 // msgCheck checks a draft before it is queued for review:
@@ -90,20 +95,23 @@ func msgCheck(w world, args []string) string {
 			v = append(v, fmt.Sprintf("flattery: %q", f))
 		}
 	}
-	facts, found := cvFacts(w.Profile, cv)
+	if cv == "" && channel == "email" {
+		v = append(v, "email without a CV")
+	}
 	on := cv
-	switch {
+	if cv == "" {
+		on = "any CV"
+	}
+	switch facts, found, err := cvFacts(w.Profile, cv); {
+	case err != nil:
+		v = append(v, err.Error()) // claims wait for the text
 	case cv != "" && !found:
 		v = append(v, "no CV file profile/cv/"+cv+".pdf")
-	case cv == "":
-		on = "any CV"
-		if channel == "email" {
-			v = append(v, "email without a CV")
-		}
-	}
-	for _, n := range claim.FindAllString(body, -1) {
-		if strings.ContainsAny(n, ".,%") && !strings.Contains(facts, n) {
-			v = append(v, "claim not in "+on+": "+n)
+	default:
+		for _, n := range claim.FindAllString(text, -1) {
+			if strings.ContainsAny(n, ".,%") && !strings.Contains(facts, n) {
+				v = append(v, "claim not in "+on+": "+n)
+			}
 		}
 	}
 	if n := len(strings.Fields(body)); maxWords[channel] > 0 && n > maxWords[channel] {
