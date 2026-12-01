@@ -18,6 +18,7 @@ Are you hiring a junior quant researcher this year? My CV is attached.
 
 Asha`
 
+// goodDM is a fake LinkedIn DM with no claims to check.
 const goodDM = "Hi Ann, I saw your post on the vol desk. Are you hiring this year? Happy to share my CV."
 
 // cvWorld is firmsWorld plus two fake CV variants, each a PDF with its
@@ -49,12 +50,11 @@ func checkDraft(t *testing.T, w world, channel, firm, draft string, cv ...string
 
 func TestACleanDraftPrintsOk(t *testing.T) {
 	w := cvWorld(t)
-	for _, c := range []struct{ channel, draft, cv string }{{"email", goodEmail, "CV_Quant"}, {"dm", goodDM, ""}} {
-		cv := []string{}
-		if c.cv != "" {
-			cv = append(cv, c.cv)
-		}
-		if out, code := checkDraft(t, w, c.channel, "Acme", c.draft, cv...); out != "ok\n" || code != 0 {
+	for _, c := range []struct {
+		channel, draft string
+		cv             []string
+	}{{"email", goodEmail, []string{"CV_Quant"}}, {"dm", goodDM, nil}} {
+		if out, code := checkDraft(t, w, c.channel, "Acme", c.draft, c.cv...); out != "ok\n" || code != 0 {
 			t.Errorf("%s: got %q (exit %d), want \"ok\" (exit 0)", c.channel, out, code)
 		}
 	}

@@ -45,7 +45,7 @@ const usage = `usage:
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
-// starts with "error:", 2 for an unknown command.
+// starts with "error:" or a check found something, 2 for an unknown command.
 func run(args []string, out io.Writer, w world) int {
 	var msg string
 	failed := false // a check that found something
