@@ -582,3 +582,13 @@ func TestCheckFailsOnADottedPhoneNumber(t *testing.T) {
 		t.Errorf("got %q, want notes.md:1 flagged", out)
 	}
 }
+
+func TestCheckFailsOnASymlinkIntoAHomeFolder(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "clean\n"})
+	if err := os.Symlink("/Users"+"/jane/cv.pdf", filepath.Join(filepath.Dir(w.Profile), "cv.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: cv.pdf:1: absolute home path\n") {
+		t.Errorf("got %q, want the link's target flagged", out)
+	}
+}

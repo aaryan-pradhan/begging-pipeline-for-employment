@@ -90,6 +90,13 @@ func guards(dir string) []string {
 	}
 	var fails []string
 	for _, f := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		// git stores a symlink as its target path, so that is what to scan.
+		if target, err := os.Readlink(filepath.Join(dir, f)); err == nil {
+			for _, p := range lineProblems(f, target) {
+				fails = append(fails, fmt.Sprintf("error: %s:1: %s", f, p))
+			}
+			continue
+		}
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
 			continue // tracked but deleted in the working tree
