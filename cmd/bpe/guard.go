@@ -18,8 +18,7 @@ import (
 // homePath is a path that only works on one machine: a /Users/<name>,
 // /home/<name> or C:\Users\<name> prefix (the last in any case; none as a
 // segment inside a URL or longer path), or one built from the home
-// directory. The bracketed
-// letters keep this line from matching itself.
+// directory. The bracketed letters keep this line from matching itself.
 var homePath = regexp.MustCompile(`(^|[^\w.-])/(Users|home)/[\w.-]+($|[^\w.-])|(?i:[a-z]:[\\/]users[\\/][\w.-])|USERPROFIL[E]|` +
 	`os\.UserHomeDir|os\.Getenv\("HOM[E]"\)|\.HomeDi[r]\b|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
 
