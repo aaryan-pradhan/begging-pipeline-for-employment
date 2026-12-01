@@ -155,7 +155,8 @@ func backup(profile, subject string, names ...string) string {
 		// A broken profile/.git must not send git up to a repository above it.
 		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(abs))
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password; ssh still may, on a terminal
+	// ponytail: ssh or gpg may still ask on a terminal and stall bpe; add a timeout if that bites.
+	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password
 	literal := func(paths []string) []string { // a CV named CV[1].pdf matches only itself
 		var specs []string
 		for _, p := range paths {
@@ -188,7 +189,7 @@ func backup(profile, subject string, names ...string) string {
 	var addErr error
 	for _, f := range files {
 		// A file neither on disk nor tracked fails too, but has nothing to commit.
-		if _, err := git("add", "-A", "--", ":(literal)"+f); err != nil {
+		if _, err := git(append([]string{"add", "-A", "--"}, literal([]string{f})...)...); err != nil {
 			if _, statErr := os.Lstat(filepath.Join(profile, f)); statErr == nil {
 				addErr = err
 				break
