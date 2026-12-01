@@ -194,3 +194,43 @@ func TestReviewUnknownCommandFailsClosed(t *testing.T) {
 		t.Fatalf("reviews: %s", got)
 	}
 }
+
+// sends is the sends table as "channel | firm | review | result" lines.
+func sends(t *testing.T, w world) []string {
+	t.Helper()
+	return query(t, w, "SELECT channel, firm, review_id, result FROM sends ORDER BY id")
+}
+
+func TestReviewSentLogsASend(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 2 approved", 0, "review", "approve", "2")
+	want(t, w, "review 2 sent", 0, "review", "sent", "2")
+	if got := sends(t, w); len(got) != 1 || got[0] != "dm | Beta | 2 | sent" {
+		t.Fatalf("sends: %q", got)
+	}
+	if got := rows(t, w); got != "1 pending, 2 sent" {
+		t.Fatalf("reviews: %s", got)
+	}
+}
+
+func TestReviewFailedLogsAFailedSendWithWhy(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 1 approved", 0, "review", "approve", "1")
+	want(t, w, "review 1 failed", 0, "review", "failed", "1", "bounced")
+	if got := sends(t, w); len(got) != 1 || got[0] != "email | Zeta Capital | 1 | failed: bounced" {
+		t.Fatalf("sends: %q", got)
+	}
+}
+
+func TestReviewSentNeedsAnApprovedRow(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
+	want(t, w, "error: review 2 is dropped, not approved", 1, "review", "sent", "2")
+	want(t, w, "error: review 1 is pending, not approved", 1, "review", "sent", "1")
+	if got := sends(t, w); len(got) != 0 {
+		t.Fatalf("sends: %q", got)
+	}
+}

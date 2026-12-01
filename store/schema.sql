@@ -48,3 +48,13 @@ CREATE TABLE IF NOT EXISTS reviews (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'sent', 'dropped', 'failed')),
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sends (
+  id INTEGER PRIMARY KEY,
+  review_id INTEGER REFERENCES reviews (id),
+  channel TEXT NOT NULL,
+  firm TEXT,
+  text TEXT,
+  result TEXT NOT NULL,  -- sent, or failed: <why>; a failed send counts against the limits, as it may have gone out
+  sent_at TEXT NOT NULL
+);

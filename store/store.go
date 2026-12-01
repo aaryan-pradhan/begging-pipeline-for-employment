@@ -272,3 +272,33 @@ func SetReview(path string, id int, status, text string) error {
 	_, err = db.Exec("UPDATE reviews SET status = ?, text = coalesce(?, text) WHERE id = ?", status, null(text), id)
 	return err
 }
+
+// Send is one message that went out, or tried to. Result is "sent" or
+// "failed: <why>".
+type Send struct {
+	ReviewID                        int
+	Channel, Firm, Text, Result, At string
+}
+
+// LogSend closes review s.ReviewID as status (sent or failed) and keeps s,
+// both or neither.
+func LogSend(path, status string, s Send) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE reviews SET status = ? WHERE id = ?", status, s.ReviewID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO sends (review_id, channel, firm, text, result, sent_at) VALUES (?, ?, ?, ?, ?, ?)",
+		s.ReviewID, s.Channel, null(s.Firm), s.Text, s.Result, s.At); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

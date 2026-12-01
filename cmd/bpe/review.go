@@ -55,6 +55,20 @@ func review(w world, args []string) string {
 			return "error: " + err.Error()
 		}
 		return "review " + strconv.Itoa(id) + " pending" + backup(w.Profile, "Queue review "+strconv.Itoa(id), "bpe.db")
+	case "sent", "failed": // a send no plug-in records, like a form the student submitted
+		r, msg := approved(db, args[1], "")
+		if msg != "" {
+			return msg
+		}
+		result := args[0]
+		if why := strings.Join(args[2:], " "); why != "" {
+			result += ": " + why
+		}
+		if err := store.LogSend(db, args[0], store.Send{ReviewID: r.ID, Channel: r.Channel, Firm: r.Firm, Text: r.Text, Result: result,
+			At: w.Now().Format(time.DateTime)}); err != nil {
+			return "error: " + err.Error()
+		}
+		return "review " + args[1] + " " + args[0] + backup(w.Profile, "Log review "+args[1]+" "+args[0], "bpe.db")
 	case "approve", "drop", "edit": // fail closed: only these words change a pending row
 	default:
 		return "error: no review command " + args[0]
@@ -109,6 +123,20 @@ func reviewIn(db, i string) (store.Review, string) {
 		return r, "error: no review " + i
 	}
 	return r, ""
+}
+
+// approved is review i when it is approved, and on channel unless channel
+// is "", or else an error line: the gate before every send.
+func approved(db, i, channel string) (store.Review, string) {
+	r, msg := reviewIn(db, i)
+	switch {
+	case msg != "":
+	case r.Status != "approved":
+		msg = "error: review " + i + " is " + r.Status + ", not approved"
+	case channel != "" && r.Channel != channel:
+		msg = "error: review " + i + " is " + r.Channel + ", not " + channel
+	}
+	return r, msg
 }
 
 // reviewArity says whether the words after "review" are the right number
