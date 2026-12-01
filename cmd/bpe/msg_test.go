@@ -201,3 +201,51 @@ func TestOneLineFormAnswersAreNotPlaceholders(t *testing.T) {
 	}
 	wantViolation(t, w, "form", "-", `{"Why us": "I like {company}."}`, "placeholder: {company}")
 }
+
+func TestAClaimMustBeAWholeNumberOnTheCV(t *testing.T) {
+	w := cvWorld(t) // CV_Quant has 12.4% and 3.4
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "2.4%", 1), "claim not in CV_Quant: 2.4%", "CV_Quant")
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "12.4", 1), "claim not in CV_Quant: 12.4", "CV_Quant")
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "3.4 Sharpe", "3.45 Sharpe", 1), "claim not in CV_Quant: 3.45", "CV_Quant")
+}
+
+func TestFlatteryMatchesWholeWordsOnly(t *testing.T) {
+	w := cvWorld(t)
+	draft := goodDM + " I need it urgently for my fellowship."
+	if out, code := checkDraft(t, w, "dm", "-", draft); out != "ok\n" || code != 0 {
+		t.Errorf("got %q (exit %d), want ok", out, code)
+	}
+	wantViolation(t, w, "dm", "-", goodDM+" Fellow alumni said hi.", `flattery: "fellow"`)
+}
+
+func TestAFormAnswerListIsNotAPlaceholder(t *testing.T) {
+	w := cvWorld(t)
+	if out, code := checkDraft(t, w, "form", "-", `{"Skills": ["Python", "Go"]}`); out != "ok\n" || code != 0 {
+		t.Errorf("got %q (exit %d), want ok", out, code)
+	}
+}
+
+func TestAFirmWithNoNameIsAnError(t *testing.T) {
+	w := cvWorld(t)
+	out, code := checkDraft(t, w, "email", "", goodEmail, "CV_Quant")
+	if want := "error: name a firm, or - for a reply in a thread\n"; out != want || code != 1 {
+		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
+
+func TestTheSubjectLineIsFoundDespiteCaseOrABOM(t *testing.T) {
+	w := cvWorld(t)
+	for _, d := range []string{"\ufeff" + goodEmail, strings.Replace(goodEmail, "Subject:", "subject:", 1)} {
+		if out, code := checkDraft(t, w, "email", "-", d, "CV_Quant"); out != "ok\n" || code != 0 {
+			t.Errorf("%q...: got %q (exit %d), want ok", d[:12], out, code)
+		}
+	}
+}
+
+func TestClaimsWithNoCVsAtAllSayToAddThem(t *testing.T) {
+	w := firmsWorld(t)
+	out, code := checkDraft(t, w, "dm", "-", goodDM+" My backtest hit a 3.4 Sharpe.")
+	if want := "no CV PDFs in profile/cv/\n"; out != want || code != 1 {
+		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}

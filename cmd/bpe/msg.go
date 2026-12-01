@@ -27,18 +27,20 @@ var channels = []string{"email", "dm", "inmail", "invite", "reply", "form", "cam
 var label = regexp.MustCompile(`(?im)^\W*(?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[^:\n]{0,10}:`)
 
 // flattery is phrases that read as flattery, filler or AI-written, matched
-// anywhere in the draft, ignoring case.
+// as whole words ("gently", not "urgently"), ignoring case; the em dash
+// anywhere.
 var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", "leverage", "i'd love", "bumping", "gently",
 	"quick update", "just checking in", "rare fit", "excited", "no worries", "no pressure", "totally understand", "sorry to",
 	"admire", "impressive", "big fan", "huge fan", "amazing", "incredible", "love what you"}
 
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
-// TODO, TBD, XXX or lorem. Braces around a quote are JSON, like a form's
+// TODO, TBD, XXX or lorem. Brackets around a quote are JSON, like a form's
 // one-line answers.
-var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]"\n]{1,40}\]|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
 
-// claim matches a number. Only one with a "." "," or "%" is checked against
-// the CV.
+// claim matches a whole number. Only one with a "." "," or "%" is checked,
+// and it must be one of the CV's own numbers: "2.4%" is not on a CV that
+// says "12.4%".
 // ponytail: plain integers ("Rank 24") and named facts go unchecked; match them against the CV once a wrong one reaches review.
 var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
 
@@ -74,13 +76,16 @@ func msgCheck(w world, args []string) string {
 	if !slices.Contains(channels, channel) { // a typo would skip the channel's rules
 		return "error: no channel " + channel + "; want " + strings.Join(channels[:len(channels)-1], ", ") + " or " + channels[len(channels)-1]
 	}
+	if firm := args[1]; firm != "-" && len(rawWords(firm)) == 0 { // an unset variable would skip the firm gate
+		return "error: name a firm, or - for a reply in a thread"
+	}
 	b, err := os.ReadFile(args[2])
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	text := strings.TrimSpace(string(b))
+	text := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
 	body := text
-	if channel == "email" && strings.HasPrefix(text, "Subject:") {
+	if channel == "email" && strings.HasPrefix(strings.ToLower(text), "subject:") {
 		_, body, _ = strings.Cut(text, "\n")
 	}
 	var v []string
@@ -91,7 +96,11 @@ func msgCheck(w world, args []string) string {
 	}
 	lower := strings.ReplaceAll(strings.ToLower(text), "’", "'") // a curly apostrophe too
 	for _, f := range flattery {
-		if strings.Contains(lower, f) {
+		re := regexp.QuoteMeta(f)
+		if f != "—" {
+			re = `\b` + re + `\b`
+		}
+		if regexp.MustCompile(re).MatchString(lower) {
 			v = append(v, fmt.Sprintf("flattery: %q", f))
 		}
 	}
@@ -102,14 +111,23 @@ func msgCheck(w world, args []string) string {
 	if cv == "" {
 		on = "any CV"
 	}
+	var claims []string
+	for _, n := range claim.FindAllString(text, -1) {
+		if strings.ContainsAny(n, ".,%") {
+			claims = append(claims, n)
+		}
+	}
 	switch facts, found, err := cvFacts(w.Profile, cv); {
 	case err != nil:
 		v = append(v, err.Error()) // claims wait for the text
 	case cv != "" && !found:
 		v = append(v, "no CV file profile/cv/"+cv+".pdf")
+	case !found && len(claims) > 0:
+		v = append(v, "no CV PDFs in profile/cv/")
 	default:
-		for _, n := range claim.FindAllString(text, -1) {
-			if strings.ContainsAny(n, ".,%") && !strings.Contains(facts, n) {
+		onCV := claim.FindAllString(facts, -1)
+		for _, n := range claims {
+			if !slices.Contains(onCV, n) {
 				v = append(v, "claim not in "+on+": "+n)
 			}
 		}
