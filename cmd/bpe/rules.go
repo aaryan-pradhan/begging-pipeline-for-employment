@@ -300,7 +300,7 @@ func when(text string, sent time.Time, loc *time.Location) string {
 		if h > 23 || mi > 59 {
 			continue
 		}
-		at := date.Add(time.Duration(h)*time.Hour + time.Duration(mi)*time.Minute)
+		at := time.Date(y, mm.Month(), d, h, mi, 0, 0, loc) // wall time, even on a clock-change day
 		if z := zoneRe.FindStringSubmatch(rest[len(t[0]):]); z != nil {
 			at = time.Date(y, mm.Month(), d, h, mi, 0, 0, time.FixedZone(z[1], zones[z[1]]*60)).In(loc)
 		}

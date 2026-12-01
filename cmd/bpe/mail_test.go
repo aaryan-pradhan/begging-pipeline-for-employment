@@ -502,3 +502,26 @@ func TestAPersonAlreadyInTheStoreIsNeverNoise(t *testing.T) {
 		t.Fatalf("got %q: a sender who already wrote is never noise", got)
 	}
 }
+
+func TestAStartOnAClockChangeDayKeepsItsWallTime(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	p := filepath.Join(w.Profile, "details.toml")
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.Replace(string(b), `"Asia/Kolkata"`, `"Europe/London"`, 1)), 0o644)
+	s.add(offcampus, 1, "2026-03-20", "Acme Talent <talent@acme.example.com>", "Acme interview", "See you on 29 Mar 2026 at 10:00.")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT start FROM messages"); !slices.Equal(got, []string{"2026-03-29T10:00"}) {
+		t.Fatalf("got %q: the clocks go forward that day, but 10:00 is still 10:00", got)
+	}
+}
+
+func TestBackfillMayComeAfterTheAccounts(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	if out, code := bpe(w, "mail", "poll", "offcampus", "--backfill"); out != "offcampus 0\n" || code != 0 || s.fetches[len(s.fetches)-1] != 1 {
+		t.Fatalf("got %q (exit %d), fetches %v: want a backfill of offcampus", out, code, s.fetches)
+	}
+}

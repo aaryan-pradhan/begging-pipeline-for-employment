@@ -34,10 +34,8 @@ const imapTimeout = 60 * time.Second
 // app password is MAIL_PASSWORD_<ACCOUNT> in secrets.env. It prints
 // "<account> <n new>" per account, after one error line per failure.
 func mailPoll(w world, args []string) string {
-	backfill := len(args) > 0 && args[0] == "--backfill"
-	if backfill {
-		args = args[1:]
-	}
+	backfill := slices.Contains(args, "--backfill")
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--backfill" })
 	d, err := details(w.Profile)
 	if err != nil {
 		return "error: " + err.Error()
