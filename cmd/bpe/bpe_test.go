@@ -714,8 +714,7 @@ func TestAWritePushesToTheProfileRemote(t *testing.T) {
 	if out, err := exec.Command("git", "init", "-q", "--bare", remote).CombinedOutput(); err != nil {
 		t.Fatalf("git init --bare: %v %s", err, out)
 	}
-	git("remote", "add", "origin", remote)
-	git("push", "-q", "-u", "origin", "HEAD")
+	git("remote", "add", "origin", remote) // no upstream set: bpe's first push sets it
 	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
 		t.Fatalf("got %q (exit %d)", out, code)
 	}

@@ -159,7 +159,7 @@ func backup(profile, subject string, files ...string) string {
 	if remotes, _ := git("remote"); len(remotes) == 0 {
 		return ""
 	}
-	if _, err := git("push", "-q"); err != nil {
+	if _, err := git("-c", "push.autoSetupRemote=true", "push", "-q"); err != nil { // a remote added without -u still gets pushed
 		return "\nwarning: profile/ committed but not pushed: " + why(err)
 	}
 	return ""
