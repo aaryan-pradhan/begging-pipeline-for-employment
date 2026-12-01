@@ -155,8 +155,14 @@ func backup(profile, subject string, names ...string) string {
 		// A broken profile/.git must not send git up to a repository above it.
 		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(abs))
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0", // git never asks for a password; ssh still may, on a terminal
-		"GIT_LITERAL_PATHSPECS=1") // a CV named CV[1].pdf matches only itself
+	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password; ssh still may, on a terminal
+	literal := func(paths []string) []string { // a CV named CV[1].pdf matches only itself
+		var specs []string
+		for _, p := range paths {
+			specs = append(specs, ":(literal)"+p)
+		}
+		return specs
+	}
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"-C", profile}, args...)...)
 		cmd.Env = env
@@ -174,14 +180,14 @@ func backup(profile, subject string, names ...string) string {
 	var addErr error
 	for _, f := range files {
 		// A file neither on disk nor tracked fails too, but has nothing to commit.
-		if _, err := git("add", "-A", "--", f); err != nil {
+		if _, err := git("add", "-A", "--", ":(literal)"+f); err != nil {
 			if _, statErr := os.Lstat(filepath.Join(profile, f)); statErr == nil {
 				addErr = err
 				break
 			}
 		}
 	}
-	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, files...)...)
+	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, literal(files)...)...)
 	if err != nil {
 		return "\nwarning: profile/ not backed up: git diff: " + why(err)
 	}
@@ -191,7 +197,7 @@ func backup(profile, subject string, names ...string) string {
 	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
 	unstage := func() { // leave the index as the student had it
 		if len(staged) > 0 {
-			git(append([]string{"reset", "-q", "--"}, paths...)...)
+			git(append([]string{"reset", "-q", "--"}, literal(paths)...)...)
 		}
 	}
 	if addErr != nil {
@@ -203,7 +209,7 @@ func backup(profile, subject string, names ...string) string {
 		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
 		subject = strings.TrimSpace(string(r[:50]))
 	}
-	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, paths...)...); err != nil {
+	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, literal(paths)...)...); err != nil {
 		unstage()
 		return "\nwarning: profile/ not backed up: git commit: " + why(err)
 	}

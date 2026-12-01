@@ -921,3 +921,17 @@ func TestACVFolderLinkedOutsideTheProfileIsLeftOut(t *testing.T) {
 		t.Fatalf("commits = %s, want no new one: the text lives outside profile/", n)
 	}
 }
+
+func TestTheStudentsHooksStillReadGlobs(t *testing.T) {
+	w, git := profileRepo(t)
+	hooks := t.TempDir() // a pre-commit hook that refuses any database
+	hook := "#!/bin/sh\n[ -z \"$(git diff --cached --name-only -- '*.db')\" ]\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("config", "core.hooksPath", hooks)
+	out, _ := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if !strings.HasSuffix(out, "\nwarning: profile/ not backed up: git commit: exit status 1\n") {
+		t.Fatalf("got %q, want the hook to refuse the commit", out)
+	}
+}
