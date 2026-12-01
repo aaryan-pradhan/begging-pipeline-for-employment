@@ -47,6 +47,7 @@ const usage = `usage:
   bpe review sent|failed <id> [why]   log a send of an approved review that no plug-in sent
   bpe review day [date]   that day's handled reviews, draft vs final where the student edited
   bpe caps [firms|invite|dm|email <n>]   today's use of each daily limit; set one
+  bpe send <channel> <id> [--dry-run]   send an approved review, or show what would go; channel: email
   bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
@@ -79,6 +80,8 @@ func run(args []string, out io.Writer, w world) int {
 	case len(args) >= 5 && len(args) <= 6 && args[0] == "msg" && args[1] == "check":
 		msg = msgCheck(w, args[2:])
 		failed = msg != "ok"
+	case (len(args) == 3 || len(args) == 4 && args[3] == "--dry-run") && args[0] == "send":
+		msg = send(w, args[1:])
 	case (len(args) == 1 || len(args) == 3) && args[0] == "caps":
 		msg = caps(w, args[1:])
 	case len(args) >= 1 && args[0] == "review" && reviewArity(args[1:]):
