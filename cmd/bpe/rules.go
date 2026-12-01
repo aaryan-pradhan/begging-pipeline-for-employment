@@ -81,7 +81,7 @@ func (r *mailRules) has(sec, text string) bool {
 func (r *mailRules) is(sec, text string) bool { return r.re[sec] != nil && r.re[sec].MatchString(text) }
 
 // from reports whether one of a sender section's entries is a whole part
-// of the address: axis matches statements@axis.bank.example, not praxis.example.
+// of the address: axis matches statements@axis.bank.example.com, not praxis.example.com.
 func (r *mailRules) from(sec, addr string) bool {
 	for _, e := range r.list[sec] {
 		for i := 0; ; {
