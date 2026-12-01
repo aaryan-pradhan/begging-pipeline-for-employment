@@ -115,8 +115,11 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	campusApp(t, w, "Northwind", "SDE", "closed", "rejected after interview")
 	campusApp(t, w, "Contoso", "SDE", "closed", "not shortlisted")
 	campusApp(t, w, "Fabrikam", "Analyst", "progress", "test on 3 Feb")
+	campusApp(t, w, "Litware", "SDE", "progress", "not shortlisted for GD, moved to interview pool")
+	campusApp(t, w, "Proseware", "SDE", "closed", "after interview: rejected")
 	bpe(w, "add", "applications", "Tailspin", "SDE", "Pune", "https://jobs.example.com/t", "CV_Software", "closed:rejected by mail")
 	bpe(w, "add", "applications", "Wideworld", "SDE", "Pune", "https://jobs.example.com/x", "CV_Software", "closed:not shortlisted")
+	bpe(w, "add", "applications", "Adatum", "SDE", "Pune", "https://jobs.example.com/a", "CV_Software", "closed:got rejected by mail")
 	bpe(w, "add", "applications", "Wingtip", "SDE", "Pune", "https://jobs.example.com/w", "CV_Software", "submitted")
 
 	firmIs(t, w, "Quillon", "campus: campus application: QR")
@@ -124,6 +127,9 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	firmIs(t, w, "Northwind Traders", "closed: campus closed:rejected after interview")
 	firmIs(t, w, "Contoso", "B: campus: not shortlisted")
 	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
+	firmIs(t, w, "Litware", "campus: campus application: SDE") // still in process
+	firmIs(t, w, "Proseware", "closed: campus closed:after interview: rejected")
+	firmIs(t, w, "Adatum", "closed: off-campus closed:got rejected by mail")
 	firmIs(t, w, "Tailspin", "closed: off-campus closed:rejected by mail")
 	firmIs(t, w, "Wideworld", "closed: off-campus closed:not shortlisted") // off campus, not shortlisted is a rejection
 	firmIs(t, w, "Wingtip", "C: never on campus")                          // an off-campus application alone isn't campus

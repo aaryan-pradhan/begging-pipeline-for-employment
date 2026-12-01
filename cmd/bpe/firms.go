@@ -142,11 +142,12 @@ func loadFirmSets(w world) (firmSets, error) {
 	}
 	for _, a := range apps {
 		note := strings.ToLower(a.Note)
-		rejected := a.Status == "closed" && strings.HasPrefix(note, "rejected")
-		// ponytail: reads the note's words; a rejection worded otherwise stays open. Add wordings as they show up.
-		notShortlisted := strings.Contains(note, "not shortlisted")
+		// ponytail: reads a closed application's note; a rejection worded otherwise stays open. Add wordings as they show up.
+		closed := a.Status == "closed"
+		rejected := closed && strings.Contains(note, "rejected")
+		notShortlisted := closed && strings.Contains(note, "not shortlisted")
 		switch {
-		case a.Channel == "off" && (rejected || a.Status == "closed" && notShortlisted):
+		case a.Channel == "off" && (rejected || notShortlisted):
 			s.lists["closed"] = append(s.lists["closed"], listed{a.Firm, "off-campus closed:" + a.Note})
 		case a.Channel != "campus":
 		case rejected:
