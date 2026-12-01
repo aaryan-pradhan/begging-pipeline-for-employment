@@ -123,8 +123,24 @@ func check(w world) string {
 // student's data keeps a history. Each verb calls it after a write that
 // succeeded. It returns "" or, when git fails, a newline and one warning
 // line; the write itself still stands.
-func backup(profile, subject string, files ...string) string {
-	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
+func backup(profile, subject string, names ...string) string {
+	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil {
+		return ""
+	}
+	resolved := func(p string) string { // absolute and links resolved, so paths compare; "" if p is missing
+		p, _ = filepath.Abs(p)
+		p, _ = filepath.EvalSymlinks(p)
+		return p
+	}
+	var files []string // what changed on disk: a linked file's target, never the link
+	for _, f := range names {
+		if target := resolved(filepath.Join(profile, f)); target == "" {
+			files = append(files, f) // gone: git may still have a deletion to commit
+		} else if rel, err := filepath.Rel(resolved(profile), target); err == nil && filepath.IsLocal(rel) {
+			files = append(files, rel)
+		} // else it lives outside profile/, so it isn't the profile's to back up
+	}
+	if len(files) == 0 {
 		return ""
 	}
 	var env []string

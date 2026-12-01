@@ -158,17 +158,9 @@ func addAnswer(profile, question, ans string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	path, file := filepath.Join(profile, "answers.md"), "answers.md"
+	path := filepath.Join(profile, "answers.md")
 	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target                       // keep a symlinked answers.md a symlink
-		resolved := func(p string) string { // absolute, links resolved, so profile and target compare
-			p, _ = filepath.Abs(p)
-			p, _ = filepath.EvalSymlinks(p)
-			return p
-		}
-		if rel, err := filepath.Rel(resolved(profile), resolved(target)); err == nil && filepath.IsLocal(rel) {
-			file = rel // back up the file that changes, not the link
-		}
+		path = target // keep a symlinked answers.md a symlink
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -195,7 +187,7 @@ func addAnswer(profile, question, ans string) string {
 	if err := os.Rename(path+".tmp", path); err != nil {
 		return "error: " + err.Error()
 	}
-	return "answer: " + q + backup(profile, "Save answer: "+q, file)
+	return "answer: " + q + backup(profile, "Save answer: "+q, "answers.md")
 }
 
 var (

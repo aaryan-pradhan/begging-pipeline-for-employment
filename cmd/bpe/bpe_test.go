@@ -902,3 +902,22 @@ func TestAFailedAddLeavesNothingStaged(t *testing.T) {
 		t.Fatalf("a failed backup left %q staged, want the index as it was", staged)
 	}
 }
+
+func TestACVFolderLinkedOutsideTheProfileIsLeftOut(t *testing.T) {
+	w, git := profileRepo(t)
+	synced := filepath.Join(t.TempDir(), "cv") // say a synced folder elsewhere
+	if err := os.Rename(filepath.Join(w.Profile, "cv"), synced); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(synced, filepath.Join(w.Profile, "cv")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Link the CV folder")
+	if out, code := bpe(w, "setup"); out != "extracted: cv/CV_Quant.txt\nextracted: cv/CV_Software.txt\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want only the extracted lines (exit 0)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want no new one: the text lives outside profile/", n)
+	}
+}
