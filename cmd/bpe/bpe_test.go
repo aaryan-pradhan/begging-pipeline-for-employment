@@ -411,7 +411,8 @@ func gitTree(t *testing.T, files map[string]string) world {
 // file itself doesn't trip the guards it tests.
 func TestCheckFailsOnAnAbsoluteHomePath(t *testing.T) {
 	for _, line := range []string{"see /Users" + "/jane/apply", "cd /home" + "/jane/x", "dir, _ := os.User" + "HomeDir()", "cat $" + "HOME/notes", "cp cv.pdf ~" + "/Desktop",
-		"dir := \"/Users" + "/jane\"", "cd /home" + "/jane", "os.Getenv(\"HOM" + "E\")", "u.Home" + "Dir + \"/cv\"", "C:\\Users" + "\\jane\\cv.pdf"} {
+		"dir := \"/Users" + "/jane\"", "cd /home" + "/jane", "os.Getenv(\"HOM" + "E\")", "u.Home" + "Dir + \"/cv\"", "C:\\Users" + "\\jane\\cv.pdf",
+		"c:/users" + "/jane/cv.pdf", "copy %USER" + "PROFILE%\\cv", "$env:USER" + "PROFILE"} {
 		w := gitTree(t, map[string]string{"notes.md": "first line\n" + line + "\n"})
 		out, code := bpe(w, "check")
 		if !strings.Contains(out, "error: notes.md:2: absolute home path\n") || code != 1 {
