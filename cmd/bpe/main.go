@@ -152,9 +152,11 @@ func backup(profile, subject string, names ...string) string {
 	}
 	var env []string
 	for _, kv := range os.Environ() {
-		// A GIT_DIR from a hook would point git at another repository than profile/.
+		// A GIT_DIR or `git -c` config from a hook would point git at another repository than profile/,
+		// or bring that repository's settings along.
 		if k, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
-			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}, k) {
+			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
+			"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_QUARANTINE_PATH"}, k) {
 			env = append(env, kv)
 		}
 	}

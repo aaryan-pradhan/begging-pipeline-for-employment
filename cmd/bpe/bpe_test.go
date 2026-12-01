@@ -976,3 +976,23 @@ func TestAFailedAddOfARemovedFileWarns(t *testing.T) {
 		t.Fatalf("got %q, want a git add warning", out)
 	}
 }
+
+func TestABackupIgnoresConfigFromAnOuterGitCommand(t *testing.T) {
+	w, git := profileRepo(t)
+	hooks := t.TempDir() // the outer repository's hooks, which refuse every commit
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.hookspath'='"+hooks+"'") // as `git -c core.hooksPath=... commit` passes to a hook running bpe
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+	t.Setenv("GIT_CONFIG_VALUE_0", hooks)
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer backed up quietly", out, code)
+	}
+	os.Unsetenv("GIT_CONFIG_PARAMETERS")
+	os.Unsetenv("GIT_CONFIG_COUNT")
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want 2", n)
+	}
+}
