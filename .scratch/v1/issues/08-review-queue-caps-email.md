@@ -6,22 +6,22 @@ Port from: the old `review` commands, `caps`, `approved()` and `smtp_send.py`. R
 
 **Blocked by:** 04 (Profile git backups), 07 (Message checks)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>` runs the message checks. On any violation it prints the `error:` lines and queues nothing. Otherwise it prints `review N pending`.
-- [ ] `bpe review approve|drop <ids>`. `bpe review edit <id> <file>`: the row stays pending, the original draft is kept, and the checks run again. `bpe review sent|failed <id> [why]` requires an approved row and logs a send.
-- [ ] `bpe review` lists pending items as `[id] who · firm · channel · cv / why / text`, wrapped at 80 columns. `bpe review day [date]` shows draft vs final only where they differ.
-- [ ] An unknown review subcommand is `error: no review command X` (fails closed). Acting on a non-pending row is `error: review N is <status>`.
-- [ ] Review statuses: pending, approved, sent, dropped, failed.
-- [ ] Limits: defaults are 20 new firms, 20 invites, 40 dms (InMail counts as dm) and 15 emails a day. `bpe caps` prints them, and `bpe caps <name> <n>` overrides one. Today's usage counts sends by channel, and failed sends count. A new firm is one whose first outreach send (invite, dm, inmail, email) is today. Forms and the college channel are excluded.
-- [ ] `bpe send email <id> [--dry-run]` sends from the off-campus account over SMTP with TLS on port 465, using the password from secrets.
+- [x] `bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>` runs the message checks. On any violation it prints the `error:` lines and queues nothing. Otherwise it prints `review N pending`.
+- [x] `bpe review approve|drop <ids>`. `bpe review edit <id> <file>`: the row stays pending, the original draft is kept, and the checks run again. `bpe review sent|failed <id> [why]` requires an approved row and logs a send.
+- [x] `bpe review` lists pending items as `[id] who · firm · channel · cv / why / text`, wrapped at 80 columns. `bpe review day [date]` shows draft vs final only where they differ.
+- [x] An unknown review subcommand is `error: no review command X` (fails closed). Acting on a non-pending row is `error: review N is <status>`.
+- [x] Review statuses: pending, approved, sent, dropped, failed.
+- [x] Limits: defaults are 20 new firms, 20 invites, 40 dms (InMail counts as dm) and 15 emails a day. `bpe caps` prints them, and `bpe caps <name> <n>` overrides one. Today's usage counts sends by channel, and failed sends count. A new firm is one whose first outreach send (invite, dm, inmail, email) is today. Forms and the college channel are excluded.
+- [x] `bpe send email <id> [--dry-run]` sends from the off-campus account over SMTP with TLS on port 465, using the password from secrets.
   - Requirements: an approved email review; first line `Subject:`; `who` contains an address; the CV PDF exists.
   - The CV is attached as `<First_Last>_CV.pdf`, built from the profile name. The sender display name comes from the profile.
   - `--dry-run` prints `would send:` with the headers and body.
-- [ ] Refusals: a firm already cold-emailed; the email limit reached; the new-firm limit reached.
-- [ ] On success the send is logged, an application is added (role `Cold email`, url `mailto:<addr>`, remarks `via email; review N`), and the profile backup runs. An SMTP error logs a failed send, with no retry.
-- [ ] A channel registration file lists every channel. `bpe check` fails with a plain line naming any registered plug-in that has no test.
-- [ ] Tests use a fake SMTP server in the fake world and cover: the full review lifecycle; "the daily send limit stops the next send"; failed sends counting toward limits; a second cold email to the same firm refused; the dry run; the missing-test check.
+- [x] Refusals: a firm already cold-emailed; the email limit reached; the new-firm limit reached.
+- [x] On success the send is logged, an application is added (role `Cold email`, url `mailto:<addr>`, remarks `via email; review N`), and the profile backup runs. An SMTP error logs a failed send, with no retry.
+- [x] A channel registration file lists every channel. `bpe check` fails with a plain line naming any registered plug-in that has no test.
+- [x] Tests use a fake SMTP server in the fake world and cover: the full review lifecycle; "the daily send limit stops the next send"; failed sends counting toward limits; a second cold email to the same firm refused; the dry run; the missing-test check.
 
 ## Examples
 
@@ -107,3 +107,27 @@ Fake world: the example profile (Asha Rao, `asha.rao@example.com`), firms.md wit
 - LinkedIn and form sends: tickets 13 and 14.
 
 ## Comments
+
+### Done (2026-12-01)
+
+Built `bpe review` (add, approve, drop, edit, sent, failed, day), `bpe caps`, and `bpe send email` with its wire half in `channel/email/`. Plug-ins are registered in `cmd/bpe/channels.go`, and `bpe check` fails on a plug-in that has no `cmd/bpe/channel_<name>_test.go`. The store gained the `reviews`, `sends` and `limits` tables. Every Examples row has a test through `run`, and the send tests use a fake SMTPS server.
+
+Decisions:
+- Limits live in their own `limits` table, not in meta JSON.
+- A review keeps `handled_at`, so `review day` lists what was handled that day, not what was queued that day. The code review found the first version was wrong here.
+- SMTP replies are printed the way the server sent them (`550 5.1.1 no such user`). Go's textproto error quotes them.
+
+Where this differs from the port (apply's `.claude/skills/`), following the ticket:
+- InMail counts toward the dm limit. The port didn't count it.
+- `caps <name> <n>` refuses an unknown name and anything other than a whole number of 0 or more. The port added unknown keys and crashed on non-numbers.
+- Wrapping at 80 keeps a word longer than 80 whole. The port broke it.
+- Every review write runs the profile backup. The port backed up only some of them.
+- The "store not imported" guard is dropped, and bounce retry and the 3-bounces stop move to ticket 09.
+
+Open questions (from the code review: inputs the Examples table doesn't cover):
+- `review approve 1 9` prints `review 1 approved` then `error: no review 9` and exits 0, because `run` fails only when the first line is an error. Should a mixed batch exit 1?
+- `caps` counts new firms ignoring case only (row 30), while the send refusal treats firms.md aliases as one firm. A firm reached under an alias counts as new in `caps` but as already reached when sending. Should `caps` match aliases too?
+- `review edit <id> <empty file>` keeps the old text and prints `review N pending (edited)`, unless the message checks reject an empty draft. Should an empty edit be refused?
+- `review day <not-a-date>` prints `0` instead of an error.
+- If an email goes out but adding its application then fails (a database error), the output starts with `error:` and the send row is not backed up. This can't be reached through `run` with the fake world. Should a sent mail always report success and back up, whatever happens to the application row?
+
