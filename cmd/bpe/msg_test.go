@@ -68,3 +68,18 @@ func wantViolation(t *testing.T, w world, channel, firm, draft, want string, cv 
 		t.Errorf("got %q (exit %d), want a line %q (exit 1)", out, code, want)
 	}
 }
+
+func TestLongMessagesAreFlagged(t *testing.T) {
+	w := cvWorld(t)
+	words40 := strings.Repeat(" word", 40)
+	if out, code := checkDraft(t, w, "email", "-", goodEmail+strings.Repeat(" word", 62), "CV_Quant"); out != "ok\n" || code != 0 {
+		t.Errorf("100 words under a Subject: line: got %q (exit %d), want ok", out, code) // the subject is not counted
+	}
+	wantViolation(t, w, "email", "-", goodEmail+strings.Repeat(" word", 63), "101 words > 100 for email", "CV_Quant")
+	wantViolation(t, w, "dm", "-", goodDM+words40, "60 words > 50 for dm")
+	wantViolation(t, w, "inmail", "-", goodDM+words40, "60 words > 50 for inmail")
+	wantViolation(t, w, "invite", "-", strings.Repeat("x", 210), "210 chars > 200 for invite")
+	if out, code := checkDraft(t, w, "invite", "-", strings.Repeat("é", 200)); out != "ok\n" || code != 0 {
+		t.Errorf("a 200-char invite: got %q (exit %d), want ok", out, code)
+	}
+}
