@@ -109,3 +109,16 @@ func TestFlatteryAndFillerAreFlagged(t *testing.T) {
 	}
 	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "(can start now)", "(excited to start)", 1), `flattery: "excited"`, "CV_Quant")
 }
+
+func TestPlaceholdersAreFlagged(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Hi Ann,", "Hi <First name>,", 1), "placeholder: <First name>", "CV_Quant")
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Asian venues", "[their product]", 1), "placeholder: [their product]", "CV_Quant")
+	for _, p := range []string{"{team}", "{}", "TODO", "TBD", "XXX", "Lorem"} {
+		wantViolation(t, w, "dm", "-", goodDM+" "+p+" ipsum.", "placeholder: "+p)
+	}
+	long := "<" + strings.Repeat("x", 41) + ">"
+	if out, code := checkDraft(t, w, "dm", "-", goodDM+" "+long); out != "ok\n" || code != 0 {
+		t.Errorf("brackets around 41 chars: got %q (exit %d), want ok", out, code)
+	}
+}

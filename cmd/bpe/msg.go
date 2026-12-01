@@ -25,6 +25,10 @@ var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", 
 	"quick update", "just checking in", "rare fit", "excited", "no worries", "no pressure", "totally understand", "sorry to",
 	"admire", "impressive", "big fan", "huge fan", "amazing", "incredible", "love what you"}
 
+// placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
+// TODO, TBD, XXX or lorem.
+var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|\{[^{}\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+
 // msgCheck checks a draft before it is queued for review:
 // bpe msg check <channel> <firm|-> <file> [CV]. It prints one line per
 // violation, or "ok".
@@ -56,6 +60,9 @@ func msgCheck(w world, args []string) string {
 	}
 	if n := utf8.RuneCountInString(text); channel == "invite" && n > maxInviteChars {
 		v = append(v, fmt.Sprintf("%d chars > %d for invite", n, maxInviteChars))
+	}
+	for _, p := range placeholder.FindAllString(text, -1) {
+		v = append(v, "placeholder: "+p)
 	}
 	if len(v) == 0 {
 		return "ok"
