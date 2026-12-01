@@ -544,3 +544,10 @@ func TestCheckSparesHomeSegmentsInURLs(t *testing.T) {
 		t.Errorf("flagged a URL: %q", out)
 	}
 }
+
+func TestCheckFailsOnAnAddressFollowedByAColon(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "write to jane" + "@gmail.com: she replies fast\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: real email address\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
+	}
+}
