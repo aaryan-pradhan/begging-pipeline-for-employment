@@ -60,6 +60,18 @@ func mailPoll(w world, args []string) string {
 		}
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
+	srt := sorter{}
+	if srt.rules, err = loadMailRules(w.Profile); err != nil {
+		return "error: " + err.Error()
+	}
+	if srt.firms, err = store.Firms(db); err != nil {
+		return "error: " + err.Error()
+	}
+	for k, v := range d {
+		if strings.HasPrefix(k, "emails.") {
+			srt.me = append(srt.me, v)
+		}
+	}
 	var fails, done []string
 	for _, a := range accounts {
 		user, pass := d["emails."+a], strings.ReplaceAll(s["MAIL_PASSWORD_"+strings.ToUpper(a)], " ", "") // Google shows it in groups of four
@@ -67,7 +79,7 @@ func mailPoll(w world, args []string) string {
 			fails = append(fails, "error: "+a+": no emails."+a+" in details.toml or no MAIL_PASSWORD_"+strings.ToUpper(a)+" in secrets.env")
 			continue
 		}
-		n, err := pollAccount(w, db, a, user, pass, sinceDay.Format("02-Jan-2006"), backfill)
+		n, err := pollAccount(w, db, &srt, a, user, pass, sinceDay.Format("02-Jan-2006"), backfill)
 		if err != nil {
 			fails = append(fails, "error: "+a+": "+err.Error())
 			continue
@@ -79,7 +91,7 @@ func mailPoll(w world, args []string) string {
 
 // pollAccount stores one account's mail above its last UID, or since the
 // since date on its first poll or a backfill, and returns how many were new.
-func pollAccount(w world, db, account, user, pass, since string, backfill bool) (int, error) {
+func pollAccount(w world, db string, srt *sorter, account, user, pass, since string, backfill bool) (int, error) {
 	c, err := dialIMAP(w)
 	if err != nil {
 		return 0, err
@@ -136,7 +148,7 @@ func pollAccount(w world, db, account, user, pass, since string, backfill bool) 
 				if uid == nil || len(r.literals) == 0 {
 					continue
 				}
-				m := ingest(r.literals[0])
+				m := srt.ingest(r.literals[0])
 				m.UID, _ = strconv.Atoi(uid[1])
 				if thread != nil {
 					m.Thread = thread[1]
@@ -319,10 +331,24 @@ func bodyParts(contentType, encoding string, body io.Reader) (plain, html string
 	return "", ""
 }
 
-// ingest reads one raw mail into a message, sorted.
-func ingest(raw string) store.Message {
+// sorter is what sorting a mail needs from the profile and the store.
+type sorter struct {
+	rules *mailRules
+	me    []string // the student's own addresses
+	firms []string // every logged firm
+}
+
+// ingest reads one raw mail into a message, sorted, with the firm it is
+// from. Mail that names LinkedIn, the placement cell or the student gets
+// no firm.
+func (srt *sorter) ingest(raw string) store.Message {
 	m := parseMail(raw)
-	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject, Class: "human-asks"}
+	known := firmOf(srt.firms, m.sender, "") != ""
+	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject,
+		Class: classify(srt.rules, srt.me, known, m.sender, m.subject, m.body)}
+	if !slices.Contains([]string{"sent", "bounce", "linkedin", "placecom"}, msg.Class) {
+		msg.Firm = firmOf(srt.firms, m.sender, m.subject)
+	}
 	if r := []rune(m.body); len(r) > 300 {
 		msg.Snippet = string(r[:300])
 	} else {

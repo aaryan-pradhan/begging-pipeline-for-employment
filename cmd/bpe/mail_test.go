@@ -322,3 +322,66 @@ func TestIngestKeepsTheMailsFields(t *testing.T) {
 		t.Fatalf("messages\n%q\nwant\n%q", got, want)
 	}
 }
+
+// corpus is a hand-written fake inbox: every class and every rule-order
+// edge, each with the class it must get. Acme and Kayak are logged firms.
+var corpus = []struct{ from, subject, body, class string }{
+	{"Asha Rao <asha.rao@example.com>", "Application for SDE", "Please find my CV attached.", "sent"},
+	{"Asha Rao <asha.rao@college.example.org>", "Fwd: Notes", "Forwarding between my own inboxes.", "sent"},
+	{"Mail Delivery Subsystem <mailer-daemon@mail.example.com>", "Delivery Status Notification (Failure)", "Address not found.", "bounce"},
+	{"Jane Doe via LinkedIn <messaging@linkedin.example.com>", "Jane just messaged you", "Hi Asha!", "linkedin"},
+	{"LinkedIn <jobs-noreply@linkedin.example.com>", "5 new jobs for you", "Apply now.", "noise"},
+	{"Placement Cell <placement-cell@college.example.org>", "Shortlist for Acme interviews", "See the list.", "placecom"},
+	{"Placement Cell <placement-cell@college.example.org>", "Re: Bulletin for week 3", "Talks this week.", "noise"},
+	{"Acme Careers <careers@acme.example.com>", "New job opportunities at Acme", "Roles you may like.", "noise"}, // a job alert, even from a known firm
+	{"Kaggle <news@kaggle.example.com>", "Competition launch", "Join now.", "noise"},
+	{"Ann Ng <ann@praxis.example.com>", "Quant role at Praxis", "Are you free for a call this week?", "human-asks"},   // axis is a noise sender; praxis is not
+	{"Bo Ito <bo@canvaslabs.example.com>", "Role at Canvas Labs", "Are you free for a call this week?", "human-asks"}, // nor is canvaslabs, for canva
+	{"Statements <statements@axis.bank.example.com>", "Your statement", "See attached.", "noise"},
+	{"Hooli Careers <no-reply@hooli.example.com>", "Your verification code", "Your code is 4821.", "noise"},
+	{"Acme Careers <no-reply@acme.example.com>", "Your verification code", "Your code is 4821.", "human-asks"}, // a known firm is never noise
+	{"Talent <no-reply@kaggle.example.com>", "Next steps", "See you soon.", "noise"},
+	{"Kayak Talent <no-reply@kayak.example.com>", "Next steps", "See you soon.", "progress"}, // a known sender overrides its noise domain
+	{"Acme Talent <talent@acme.example.com>", "Your application to Acme", "Unfortunately, we have decided not to move forward.", "rejection"},
+	{"Initech Hiring <hiring@initech.example.com>", "Initech coding round", "Please take the online test by Friday. If you are not selected, we will keep your resume on file.", "progress"},
+	{"Ann Lee <ann@acme.example.com>", "Offer", "We are pleased to offer you the role.", "offer"},
+	{"Bo Chan <bo@globex.example.com>", "Re: Referral at Globex", "Sure, send me your CV.", "human-asks"},
+	{"Acme Assessments <tests@acme.example.com>", "Thanks for taking the Acme assessment", "Results soon.", "ack"},
+	{"Acme Talent <talent@acme.example.com>", "Acme online assessment invitation", "Please complete it.", "progress"},
+	{"Globex Jobs <jobs@globex.example.com>", "Test Automation Engineer role at Globex", "Hi Asha, are you open to a chat about this role?", "human-asks"},
+	{"Acme Careers <careers@acme.example.com>", "Application received", "We will review it.", "ack"},
+	{"Recruiter <recruiting@globex.example.com>", "Globex update", "You have been shortlisted for the next round.", "progress"},
+	{"Hooli HR <hr@hooli.example.com>", "Hooli", "Thank you for your interest in Hooli.", "ack"},
+	{"Hooli News <newsletter@hooli.example.com>", "This week at Hooli", "Read more. Unsubscribe.", "noise"},
+	{"Acme <notifications@acme.example.com>", "An update from Acme", "Read more. Unsubscribe.", "human-asks"},
+	{"Dee Park <dee@startup.example.com>", "Quick question", "Are you free for a call?", "human-asks"},
+}
+
+// logFirms logs one application per firm, so the firms are known.
+func logFirms(t *testing.T, w world, firms ...string) {
+	for i, f := range firms {
+		if out, _ := bpe(w, "add", "applications", f, "SDE", "Pune", fmt.Sprintf("https://jobs.example.com/%d", i), "CV_Software", "submitted"); !strings.HasPrefix(out, "added: ") {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestCorpusClassifiesAllTenClasses(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	logFirms(t, w, "Acme", "Kayak")
+	for i, m := range corpus {
+		s.add(offcampus, i+1, "2026-01-10", m.from, m.subject, m.body)
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	got, classes := query(t, w, "SELECT class FROM messages ORDER BY uid"), map[string]bool{}
+	for i, m := range corpus {
+		classes[m.class] = true
+		if i >= len(got) || got[i] != m.class {
+			t.Errorf("%q / %q: got %q, want %q", m.from, m.subject, append(got, "")[min(i, len(got))], m.class)
+		}
+	}
+	if len(classes) != 10 {
+		t.Fatalf("the corpus covers %d classes, want all 10", len(classes))
+	}
+}
