@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,5 +44,13 @@ func TestSecondApplyToTheSameRoleIsRefused(t *testing.T) {
 	var n int
 	if err := db.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("applications rows = %d (%v), want 1", n, err)
+	}
+}
+
+func TestUnknownStatusIsAnError(t *testing.T) {
+	w := fakeWorld(t)
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/2", "CV_Software", "done")
+	if !strings.HasPrefix(out, "error: ") || code != 1 {
+		t.Fatalf("got %q (exit %d), want an error line (exit 1)", out, code)
 	}
 }
