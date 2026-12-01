@@ -38,8 +38,11 @@ type firmSets struct {
 // "Infrastructure" or "Electronic Trading" stay software, and a role that
 // says software or SDE is software ("Embedded Software Engineer").
 // ponytail: fixed word lists; a software role they call hardware takes its firm's protection. Add words as they show up.
+// rejection matches a closed application's note that says it was turned down.
+var rejection = regexp.MustCompile(`reject|not selected|regret`)
+
 var software = regexp.MustCompile(`(?i)\b(software|sde)\b`)
-var hardware = regexp.MustCompile(`(?i)\b(vlsi|fpga|asic|rtl|dft|physical design|design verification|analog|silicon|ic design|hardware|electrical|electronics|embedded|firmware|semiconductors?|mining engineer\w*|civil|structural)\b`)
+var hardware = regexp.MustCompile(`(?i)\b(vlsi|fpga|asic|rtl|dft|physical design|design verification|analog|silicon|ic design|hardware|electrical|electronics|embedded|firmware|semiconductors?|mining engineer\w*|civil|structural|mechanical|chemical|metallurg\w*|aerospace)\b`)
 
 var (
 	notFirmChar   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
@@ -140,7 +143,14 @@ func loadFirmSets(w world) (firmSets, error) {
 		if len(rawWords(a.name)) == 0 || len(rawWords(a.why)) == 0 {
 			return firmSets{}, fmt.Errorf("firms.md: alias %q names no firm", a.name+": "+a.why)
 		}
-		s.aliases[strings.Join(rawWords(a.name), "")] = rawWords(a.why)
+		k, to := strings.Join(rawWords(a.name), ""), rawWords(a.why)
+		if k == strings.Join(to, "") {
+			continue // the same words already: "Acme Pvt Ltd" for "Acme"
+		}
+		if had, ok := s.aliases[k]; ok && !slices.Equal(had, to) {
+			return firmSets{}, fmt.Errorf("firms.md: alias %s names two firms", a.name)
+		}
+		s.aliases[k] = to
 	}
 	for _, a := range s.lists["aliases"] {
 		if _, ok := s.aliases[strings.Join(s.words(a.name), "")]; ok { // still an alias after every hop
@@ -159,7 +169,7 @@ func loadFirmSets(w world) (firmSets, error) {
 		note := strings.ToLower(a.Note)
 		// ponytail: reads a closed application's note; a rejection worded otherwise stays open. Add wordings as they show up.
 		closed := a.Status == "closed"
-		rejected := closed && strings.Contains(note, "rejected")
+		rejected := closed && rejection.MatchString(note)
 		notShortlisted := closed && strings.Contains(note, "not shortlisted")
 		switch {
 		case a.Channel == "off" && (rejected || notShortlisted):

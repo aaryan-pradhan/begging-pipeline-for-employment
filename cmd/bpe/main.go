@@ -44,7 +44,7 @@ const usage = `usage:
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
-// starts with "error", 2 for an unknown command.
+// starts with "error:", 2 for an unknown command.
 func run(args []string, out io.Writer, w world) int {
 	var msg string
 	switch {
@@ -73,7 +73,7 @@ func run(args []string, out io.Writer, w world) int {
 		return 2
 	}
 	fmt.Fprintln(out, msg)
-	if strings.HasPrefix(msg, "error") {
+	if strings.HasPrefix(msg, "error:") { // not a firm named Errorsoft at the top of a list
 		return 1
 	}
 	return 0

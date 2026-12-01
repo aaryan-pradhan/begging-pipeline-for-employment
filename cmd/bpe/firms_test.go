@@ -25,6 +25,7 @@ Prose above the first section is fine.
 - General Meridian: growth equity
 - Tessel: hardware roles only
 - Vela Street: puzzles first
+- Errorsoft Labs: hires every year
 
 ## special
 - Brightwater: a friend refers me; no other route
@@ -33,6 +34,7 @@ Prose above the first section is fine.
 - Harbor: KLHT
 - KLHT: KL Harbor Trust
 - K L Harbor: KL Harbor Trust
+- Example Capital Pvt Ltd: Example Capital
 
 ## last year
 - Northgate Futures: Trainee Trader
@@ -44,6 +46,7 @@ Prose above the first section is fine.
 - Corvid Systems: Basic Data Mining Analyst
 - Halvane: Embedded Software Engineer
 - Halvane: SDE, Silicon Engineering
+- Ferrowind: Graduate Engineer Trainee (Mechanical)
 `)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
 	bpe(w, "setup") // sets up the store
@@ -119,9 +122,11 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	campusApp(t, w, "Fabrikam", "Analyst", "progress", "test on 3 Feb")
 	campusApp(t, w, "Litware", "SDE", "progress", "not shortlisted for GD, moved to interview pool")
 	campusApp(t, w, "Proseware", "SDE", "closed", "after interview: rejected")
+	campusApp(t, w, "Relecloud", "SDE", "closed", "not selected")
 	bpe(w, "add", "applications", "Tailspin", "SDE", "Pune", "https://jobs.example.com/t", "CV_Software", "closed:rejected by mail")
 	bpe(w, "add", "applications", "Wideworld", "SDE", "Pune", "https://jobs.example.com/x", "CV_Software", "closed:not shortlisted")
 	bpe(w, "add", "applications", "Adatum", "SDE", "Pune", "https://jobs.example.com/a", "CV_Software", "closed:got rejected by mail")
+	bpe(w, "add", "applications", "Woodgrove", "SDE", "Pune", "https://jobs.example.com/g", "CV_Software", "closed:rejection received")
 	bpe(w, "add", "applications", "Wingtip", "SDE", "Pune", "https://jobs.example.com/w", "CV_Software", "submitted")
 
 	firmIs(t, w, "Quillon", "campus: campus application: QR")
@@ -131,6 +136,8 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
 	firmIs(t, w, "Litware", "campus: campus application: SDE") // still in process
 	firmIs(t, w, "Proseware", "closed: campus closed:after interview: rejected")
+	firmIs(t, w, "Relecloud", "closed: campus closed:not selected")
+	firmIs(t, w, "Woodgrove", "closed: off-campus closed:rejection received")
 	firmIs(t, w, "Adatum", "closed: off-campus closed:got rejected by mail")
 	firmIs(t, w, "Tailspin", "closed: off-campus closed:rejected by mail")
 	firmIs(t, w, "Wideworld", "closed: off-campus closed:not shortlisted") // off campus, not shortlisted is a rejection
@@ -141,8 +148,9 @@ func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
 	w := firmsWorld(t)
 	firmIs(t, w, "Lumenara Labs", "C: came last year for hardware/core roles only")
 	firmIs(t, w, "Corvid Systems", "protected: came last year; connect only until 2026-12-01") // software roles with hardware words inside
-	firmIs(t, w, "Halvane", "protected: came last year; connect only until 2026-12-01")        // software roles named for hardware
-	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) }        // 23:59 on 30 Nov in Kolkata
+	firmIs(t, w, "Ferrowind", "C: came last year for hardware/core roles only")
+	firmIs(t, w, "Halvane", "protected: came last year; connect only until 2026-12-01") // software roles named for hardware
+	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) } // 23:59 on 30 Nov in Kolkata
 	firmIs(t, w, "Northgate Futures", "protected: came last year; connect only until 2026-12-01")
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC) } // midnight on 1 Dec in Kolkata
 	firmIs(t, w, "Northgate Futures", "C: came last year, not on campus by 2026-12-01")
@@ -161,12 +169,12 @@ func TestFirmsListsEveryKnownFirmInAState(t *testing.T) {
 	w := firmsWorld(t)
 	campusApp(t, w, "Quillon Research", "QR", "submitted", "")
 	for state, want := range map[string]string{
-		"B":         "General Meridian\nKL Harbor Trust\nTessel\nVela Street\n", // Quillon has left B for campus
+		"B":         "Errorsoft Labs\nGeneral Meridian\nKL Harbor Trust\nTessel\nVela Street\n", // Quillon has left B for campus
 		"campus":    "Quillon Research\n",
 		"closed":    "Example Capital\n",
 		"special":   "Brightwater\n",
 		"protected": "Corvid Systems\nHalvane\nNorthgate Futures\n",
-		"C":         "Lumenara Labs\n",
+		"C":         "Ferrowind\nLumenara Labs\n",
 	} {
 		if out, code := bpe(w, "firms", state); out != want || code != 0 {
 			t.Errorf("bpe firms %s: got %q (exit %d), want %q (exit 0)", state, out, code, want)
@@ -222,6 +230,7 @@ func TestFirmListsRefuseAliasesThatNameNoFirm(t *testing.T) {
 	w := firmsWorld(t)
 	for aliases, want := range map[string]string{
 		"- ECap: Example Capital\n- Example Capital: ECap\n": "error: firms.md: the aliases of ECap go round in a loop\n",
+		"- ECap: Example Capital\n- ECap: Ecap Holdings\n":   "error: firms.md: alias ECap names two firms\n",
 		"- : Example Capital\n":                              "error: firms.md: alias \": Example Capital\" names no firm\n",
 		"- Pvt Ltd: Example Capital\n":                       "error: firms.md: alias \"Pvt Ltd: Example Capital\" names no firm\n",
 	} {
