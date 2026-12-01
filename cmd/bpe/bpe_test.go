@@ -566,7 +566,9 @@ func TestCheckScansNewFilesButNotIgnoredOnes(t *testing.T) {
 	w := gitTree(t, map[string]string{".gitignore": "profile/\n"})
 	dir := filepath.Dir(w.Profile)
 	for name, text := range map[string]string{"new.md": "jane" + "@gmail.com\n", "profile/details.toml": "email = \"jane" + "@gmail.com\"\n"} {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
