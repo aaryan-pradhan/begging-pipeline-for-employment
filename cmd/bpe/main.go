@@ -155,11 +155,13 @@ func backup(profile, subject string, files ...string) string {
 		}
 		return err.Error()
 	}
+	var addErr error
 	for _, f := range files {
 		// A file neither on disk nor tracked fails too, but has nothing to commit.
 		if _, err := git("add", "-A", "--", f); err != nil {
 			if _, statErr := os.Lstat(filepath.Join(profile, f)); statErr == nil {
-				return "\nwarning: profile/ not backed up: git add: " + why(err)
+				addErr = err
+				break
 			}
 		}
 	}
@@ -167,17 +169,26 @@ func backup(profile, subject string, files ...string) string {
 	if err != nil {
 		return "\nwarning: profile/ not backed up: git diff: " + why(err)
 	}
-	if len(staged) == 0 {
+	if len(staged) == 0 && addErr == nil {
 		return ""
+	}
+	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
+	unstage := func() { // leave the index as the student had it
+		if len(staged) > 0 {
+			git(append([]string{"reset", "-q", "--"}, paths...)...)
+		}
+	}
+	if addErr != nil {
+		unstage()
+		return "\nwarning: profile/ not backed up: git add: " + why(addErr)
 	}
 	subject = strings.Join(strings.Fields(subject), " ") // one line, even from a multi-line answer
 	if r := []rune(subject); len(r) > 50 {
 		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
 		subject = strings.TrimSpace(string(r[:50]))
 	}
-	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
 	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, paths...)...); err != nil {
-		git(append([]string{"reset", "-q", "--"}, paths...)...) // leave the index as the student had it
+		unstage()
 		return "\nwarning: profile/ not backed up: git commit: " + why(err)
 	}
 	if remotes, _ := git("remote"); len(remotes) == 0 {

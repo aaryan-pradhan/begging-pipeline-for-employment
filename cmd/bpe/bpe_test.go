@@ -888,3 +888,17 @@ func TestAnEmptyProfileGitDirNeverReachesAParentRepo(t *testing.T) {
 		t.Fatalf("parent repository has %q staged (output %q), want nothing", staged, out)
 	}
 }
+
+func TestAFailedAddLeavesNothingStaged(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, ".gitignore", "cv/CV_Software.txt\n")
+	git("add", ".gitignore")
+	git("commit", "-q", "-m", "Ignore one CV's text")
+	out, _ := bpe(w, "setup")
+	if !strings.Contains(out, "\nwarning: profile/ not backed up: git add: ") {
+		t.Fatalf("got %q, want a git add warning", out)
+	}
+	if staged := git("diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("a failed backup left %q staged, want the index as it was", staged)
+	}
+}
