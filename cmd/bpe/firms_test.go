@@ -1,6 +1,9 @@
 package main
 
 import (
+	"database/sql"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -64,6 +67,51 @@ func TestNamesMatchOnWordPrefixOrADistinctiveFirstWord(t *testing.T) {
 	firmIs(t, w, "General Mills", "C: never on campus")        // a generic first word
 	firmIs(t, w, "Jane Doe Bakery", "C: never on campus")      // a first word under 5 chars
 	firmIs(t, w, "Intelligence Factory", "C: never on campus") // a short name never absorbs a longer different one
+}
+
+// campusApp puts one campus-channel application into the fake world's
+// store, as the college plug-in will; no verb logs one yet.
+func campusApp(t *testing.T, w world, firm, role, status, note string) {
+	t.Helper()
+	schema, err := os.ReadFile("../../store/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n any
+	if note != "" {
+		n = note
+	}
+	if _, err := db.Exec(string(schema)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO applications (firm, role, channel, status, note, url) VALUES (?, ?, 'campus', ?, ?, ?)",
+		firm, role, status, n, "https://erp.example.org/"+firm+role); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
+	w := firmsWorld(t)
+	campusApp(t, w, "Graviton Research", "QR", "submitted", "")                    // B listed, but campus wins
+	campusApp(t, w, "SQUAREPOINT CAPITAL", "GSD", "closed", "rejected after test") // special still wins
+	campusApp(t, w, "Northwind", "SDE", "closed", "rejected after interview")
+	campusApp(t, w, "Contoso", "SDE", "closed", "not shortlisted")
+	campusApp(t, w, "Fabrikam", "Analyst", "progress", "test on 3 Feb")
+	bpe(w, "add", "applications", "Tailspin", "SDE", "Pune", "https://jobs.example.com/t", "CV_Software", "closed:rejected by mail")
+	bpe(w, "add", "applications", "Wingtip", "SDE", "Pune", "https://jobs.example.com/w", "CV_Software", "submitted")
+
+	firmIs(t, w, "Graviton", "campus: campus application: QR")
+	firmIs(t, w, "Squarepoint", "special: a friend refers me; no other route")
+	firmIs(t, w, "Northwind Traders", "closed: campus closed:rejected after interview")
+	firmIs(t, w, "Contoso", "B: campus: not shortlisted")
+	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
+	firmIs(t, w, "Tailspin", "closed: off-campus closed:rejected by mail")
+	firmIs(t, w, "Wingtip", "C: never on campus") // an off-campus application alone isn't campus
 }
 
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {

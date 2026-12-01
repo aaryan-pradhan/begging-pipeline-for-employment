@@ -3,10 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
 // listed is one firm the student wrote down, with why.
@@ -14,7 +17,7 @@ type listed struct{ name, why string }
 
 // firmSets is everything that decides a firm's state.
 type firmSets struct {
-	lists   map[string][]listed // "special", "closed", "B": profile/firms.md
+	lists   map[string][]listed // "special", "closed", "campus", "B": profile/firms.md, then the store's applications
 	aliases map[string][]string // an alias's key -> the words of the name it stands for
 }
 
@@ -64,7 +67,7 @@ func (s firmSets) key(name string) string { return strings.Join(s.words(name), "
 // firmSections maps each firms.md section heading to its list.
 var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "special", "aliases": "aliases"}
 
-// loadFirmSets reads the firm lists file.
+// loadFirmSets reads the firm lists file and the store's applications.
 func loadFirmSets(w world) (firmSets, error) {
 	b, err := readProfileFile(w.Profile, "firms.md")
 	if err != nil {
@@ -92,12 +95,30 @@ func loadFirmSets(w world) (firmSets, error) {
 	for _, a := range s.lists["aliases"] { // after reading them all, so an alias never names an alias
 		s.aliases[s.key(a.name)] = s.words(a.why)
 	}
+	apps, err := store.Applications(filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		return firmSets{}, err
+	}
+	for _, a := range apps {
+		rejected := a.Status == "closed" && strings.HasPrefix(strings.ToLower(a.Note), "rejected")
+		switch {
+		case a.Channel == "off" && rejected:
+			s.lists["closed"] = append(s.lists["closed"], listed{a.Firm, "off-campus closed:" + a.Note})
+		case a.Channel != "campus":
+		case rejected:
+			s.lists["closed"] = append(s.lists["closed"], listed{a.Firm, "campus closed:" + a.Note})
+		case strings.Contains(strings.ToLower(a.Note), "not shortlisted"):
+			s.lists["B"] = append(s.lists["B"], listed{a.Firm, "campus: not shortlisted"})
+		default:
+			s.lists["campus"] = append(s.lists["campus"], listed{a.Firm, "campus application: " + a.Role})
+		}
+	}
 	return s, nil
 }
 
 // state is a firm's state and why.
 func (s firmSets) state(name string) (string, string) {
-	for _, st := range []string{"special", "closed", "B"} {
+	for _, st := range []string{"special", "closed", "campus", "B"} {
 		for _, f := range s.lists[st] {
 			if s.same(f.name, name) {
 				return st, f.why
