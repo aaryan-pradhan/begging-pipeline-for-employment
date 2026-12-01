@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -115,4 +117,34 @@ func answer(profile, topic string) string {
 		return "error: no answer for " + topic
 	}
 	return "- " + s[best].q + ": " + s[best].a
+}
+
+var newlines = regexp.MustCompile(`\s*\n\s*`)
+
+// addAnswer saves an answer to answers.md on one line, replacing the line
+// of an existing answer to the same question (ignoring case) in place.
+func addAnswer(profile, question, ans string) string {
+	q, a := strings.TrimSpace(newlines.ReplaceAllString(question, " ")), strings.TrimSpace(newlines.ReplaceAllString(ans, " "))
+	if strings.Contains(q, ": ") {
+		return `error: a question can't contain ": "`
+	}
+	path := filepath.Join(profile, "answers.md")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "error: no answers.md in profile/; copy it from example-profile/"
+	}
+	lines, line := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), "- "+q+": "+a
+	i := slices.IndexFunc(lines, func(l string) bool {
+		old, _, ok := strings.Cut(strings.TrimPrefix(l, "- "), ": ")
+		return ok && strings.HasPrefix(l, "- ") && strings.EqualFold(old, q)
+	})
+	if i < 0 {
+		lines = append(lines, line)
+	} else {
+		lines[i] = line
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		return "error: " + err.Error()
+	}
+	return "answer: " + q
 }

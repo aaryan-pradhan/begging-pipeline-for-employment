@@ -148,3 +148,21 @@ func TestAnswerPrintsTheSingleBestSavedAnswer(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want no answer (exit 1)", out, code)
 	}
 }
+
+func TestAnswerAddSavesAndReplacesInThePlainFile(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "# Saved answers\n\n- Notice period: Immediately\n- Relocation: Yes")
+	if out, code := bpe(w, "answer", "add", "Top projects", "1. A\n\n  2. B"); out != "answer: Top projects\n" || code != 0 {
+		t.Fatalf("add: got %q (exit %d)", out, code)
+	}
+	if out, code := bpe(w, "answer", "add", "notice PERIOD", "Two weeks"); out != "answer: notice PERIOD\n" || code != 0 {
+		t.Fatalf("replace: got %q (exit %d)", out, code)
+	}
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md"))
+	if want := "# Saved answers\n\n- notice PERIOD: Two weeks\n- Relocation: Yes\n- Top projects: 1. A 2. B\n"; string(b) != want {
+		t.Fatalf("answers.md is %q, want %q", b, want)
+	}
+	if out, code := bpe(w, "answer", "add", "Notice: in days", "14"); out != "error: a question can't contain \": \"\n" || code != 1 {
+		t.Fatalf("colon: got %q (exit %d)", out, code)
+	}
+}
