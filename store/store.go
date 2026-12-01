@@ -128,10 +128,9 @@ func Firms(path string) ([]string, error) {
 	return textColumn(path, "SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
 }
 
-// Senders is the From line of every stored mail whose class is none of
-// skip.
-func Senders(path string, skip ...string) ([]string, error) {
-	return textColumn(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(skip)), ", ")+")", skip...)
+// Senders is the From line of every stored mail of one class.
+func Senders(path, class string) ([]string, error) {
+	return textColumn(path, "SELECT DISTINCT sender FROM messages WHERE class = ?", class)
 }
 
 // textColumn runs a query that yields one text column.

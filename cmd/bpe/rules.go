@@ -243,7 +243,7 @@ var (
 	zoneRe = regexp.MustCompile(`^\s*\(?(UTC|GMT|HKT|SGT|BST|CET|EST|EDT|IST)\b`)
 	// quotedRe is a forwarded mail's header block, From line first, or a
 	// quoted reply's "On ... wrote:" line: their dates name no start.
-	quotedRe = regexp.MustCompile(`(?im)^[ \t>]*from:.*\n(?:[ \t>]*(?:date|sent|to|cc|subject):.*\n?)+|^[ \t>]*on .{0,80}wrote:.*$`)
+	quotedRe = regexp.MustCompile(`(?im)^[ \t>]*from:.*\n(?:[ \t>]*(?:date|sent|to|cc|subject):.*\n?)+|^[ \t>]*on .{0,80}(?:\n[ \t>]*.{0,80})?wrote:.*$`) // a mail client may wrap "On ... wrote:" once
 	zones    = map[string]int{"UTC": 0, "GMT": 0, "HKT": 480, "SGT": 480, "BST": 60, "CET": 60, "EST": -300, "EDT": -240, "IST": 330}
 )
 
@@ -271,8 +271,12 @@ func when(text string, sent time.Time, loc *time.Location) string {
 		y, _ := strconv.Atoi(year)
 		if y == 0 {
 			y = sent.Year()
-			if time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc).Before(time.Date(sent.Year(), sent.Month(), sent.Day()-30, 0, 0, 0, 0, loc)) { // by date, not time of day
+			// The date falls from 30 days before sent to 335 after, by day.
+			cut := time.Date(sent.Year(), sent.Month(), sent.Day()-30, 0, 0, 0, 0, loc)
+			if at := time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc); at.Before(cut) {
 				y++
+			} else if !at.Before(cut.AddDate(1, 0, 0)) {
+				y--
 			}
 		}
 		date := time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc)

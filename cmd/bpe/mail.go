@@ -67,7 +67,7 @@ func mailPoll(w world, args []string) string {
 	if srt.firms, err = store.Firms(db); err != nil {
 		return "error: " + err.Error()
 	}
-	senders, err := store.Senders(db, slices.Concat(notFirms, []string{"noise"})...) // people, not robots or the student
+	senders, err := store.Senders(db, "human-asks")
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -296,8 +296,9 @@ type parsedMail struct {
 }
 
 var (
-	tags    = regexp.MustCompile(`(?is)<(?:style|script)\b.*?</(?:style|script)>|<!--.*?-->|<[^>]*>`) // a style, script or comment is no text
-	decoder = &mime.WordDecoder{}
+	blockTags = regexp.MustCompile(`(?i)<(?:br|/?p|/?div|/?tr|/?li)\b[^>]*>`)                           // each starts a line, as quoted headers need
+	tags      = regexp.MustCompile(`(?is)<(?:style|script)\b.*?</(?:style|script)>|<!--.*?-->|<[^>]*>`) // a style, script or comment is no text
+	decoder   = &mime.WordDecoder{}
 )
 
 // parseMail reads one raw mail.
@@ -317,7 +318,7 @@ func parseMail(raw string) parsedMail {
 	m.date, _ = msg.Header.Date()
 	plain, html := bodyParts(msg.Header.Get("Content-Type"), msg.Header.Get("Content-Transfer-Encoding"), msg.Body)
 	if plain == "" {
-		plain = stdhtml.UnescapeString(tags.ReplaceAllString(html, " "))
+		plain = stdhtml.UnescapeString(tags.ReplaceAllString(blockTags.ReplaceAllString(html, "\n"), " "))
 	}
 	m.text, m.body = plain, strings.Join(strings.Fields(plain), " ")
 	return m
@@ -327,9 +328,9 @@ func parseMail(raw string) parsedMail {
 // decoded. Attachments don't count.
 // ponytail: text is taken as UTF-8 whatever its charset; decode others if a real mail needs it.
 func bodyParts(contentType, encoding string, body io.Reader) (plain, html string) {
-	mt, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		mt = "text/plain" // a mail without a Content-Type is plain text
+	mt, params, _ := mime.ParseMediaType(contentType)
+	if mt == "" {
+		mt = "text/plain" // a mail without a Content-Type is plain text; a bad parameter keeps its type
 	}
 	if strings.HasPrefix(mt, "multipart/") {
 		parts := multipart.NewReader(body, params["boundary"])
@@ -370,7 +371,7 @@ type sorter struct {
 	rules  *mailRules
 	me     []string // the student's own addresses
 	firms  []string // every logged firm
-	people []string // the address of everyone who already wrote, not as noise
+	people []string // the address of everyone whose mail waited for a reply
 	loc    *time.Location
 	now    time.Time // a mail without a date was sent now
 }

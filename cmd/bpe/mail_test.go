@@ -404,10 +404,12 @@ func TestProgressMailKeepsTheStartItNames(t *testing.T) {
 		{"2026-11-17", "See you 21 Nov 2026 at 3 pm.\n\nOn Fri, 6 Nov 2026 at 18:54, Ann <ann@acme.example.com> wrote:\n> Hi", "2026-11-21T15:00"},
 		{"2026-11-17", "Interview Date: 5 Dec 2026 at 10:00 AM IST", "2026-12-05T10:00"}, // an invite's own Date line is no header
 		{"2026-11-17", "Round 2\nDate: 5 Dec 2026, 10:00 AM\nVenue: online", "2026-12-05T10:00"},
-		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"},  // no year, more than 30 days back: next year
-		{"2026-12-10", "Interview on 10 Nov at 3 pm", "2026-11-10T15:00"},    // exactly 30 days back: this year
-		{"2026-12-20", "Your interview is on 3 Jan, 1530 hrs", "2027-01-03"}, // a 24-hour time is no year
-		{"2026-11-17", "Assessment on Nov 20, 2026 14:00 PM", "2026-11-20"},  // a bad time keeps its date
+		{"2026-12-20", "Can we talk on 3 Jan at 3 pm?", "2027-01-03T15:00"},                           // no year, more than 30 days back: next year
+		{"2026-12-10", "Interview on 10 Nov at 3 pm", "2026-11-10T15:00"},                             // exactly 30 days back: this year
+		{"2026-12-20", "Your interview is on 3 Jan, 1530 hrs", "2027-01-03"},                          // a 24-hour time is no year
+		{"2026-11-17", "Assessment on Nov 20, 2026 14:00 PM", "2026-11-20"},                           // a bad time keeps its date
+		{"2027-01-03", "Your assessment on 30 Dec at 4 pm has been rescheduled.", "2026-12-30T16:00"}, // last December, not next
+		{"2026-11-21", "Your test is on 25 Nov.\n\nOn Fri, 20 Nov 2026 at 10:00, Asha Rao from Firm Recruiting <\nrecruiting@firm.example.com> wrote:\n> Hi", "2026-11-25"},
 		{"2026-11-17", "The window opens 25 Nov 2026.", "2026-11-25"},
 		{"2026-11-17", "Results by 30 Nov. The test is on 21 Nov 2026 at 10:00 am.", "2026-11-21T10:00"},
 		{"2026-11-17", "Please take it this week.", ""},
@@ -600,5 +602,30 @@ func TestAMailWithNoSenderMakesNoOneKnown(t *testing.T) {
 	bpe(w, "mail", "poll", "offcampus")
 	if got := query(t, w, "SELECT uid, class FROM messages ORDER BY uid"); !slices.Equal(got, []string{"1 | human-asks", "2 | noise"}) {
 		t.Fatalf("got %q: an empty From line is nobody", got)
+	}
+}
+
+func TestAnHTMLReplyKeepsItsLinesAndAMessyTypeKeepsItsKind(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	date := time.Date(2026, 11, 21, 9, 15, 0, 0, time.UTC)
+	head := "From: Acme Talent <talent@acme.example.com>\r\nSubject: Acme online assessment\r\nDate: Sat, 21 Nov 2026 09:15:00 +0000\r\nContent-Type: "
+	s.addRaw(offcampus, 1, date, head+"text/html\r\n\r\n<div>Your test is on 25 Nov.</div><br>From: HR &lt;hr@acme.example.com&gt;<br>Sent: Friday, November 20, 2026 10:00 AM<br>Subject: Test\r\n")
+	s.addRaw(offcampus, 2, date, head+"text/html; charset\r\n\r\n<p>Your test is on 26 Nov.</p>\r\n")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT start, snippet FROM messages ORDER BY uid"); len(got) != 2 || got[0][:10] != "2026-11-25" || !strings.HasPrefix(got[1], "2026-11-26 | Your test") {
+		t.Fatalf("got %q: a quoted header block in HTML is still quoted, and text/html with a bad parameter is still HTML", got)
+	}
+}
+
+func TestARobotThatOnceAckedIsStillNoise(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 1, "2026-01-10", "Hiring Desk <no-reply@hiring.example.com>", "Thank you for applying", "We received your application.")
+	bpe(w, "mail", "poll", "offcampus")
+	s.add(offcampus, 2, "2026-01-11", "Hiring Desk <no-reply@hiring.example.com>", "Take our survey", "Tell us how we did.")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT uid, class FROM messages ORDER BY uid"); !slices.Equal(got, []string{"1 | ack", "2 | noise"}) {
+		t.Fatalf("got %q: only a person who wrote is known, not a robot that acked", got)
 	}
 }
