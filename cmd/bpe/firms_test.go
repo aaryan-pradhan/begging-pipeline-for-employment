@@ -38,6 +38,9 @@ Prose above the first section is fine.
 - Northgate Futures: Physical Design Engineer
 - Lumenara Labs: Physical Design Engineer
 - Lumenara Labs: VLSI Intern
+- Corvid Systems: Infrastructure Engineer
+- Corvid Systems: Electronic Trading Developer
+- Corvid Systems: Basic Data Mining Analyst
 `)
 	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
 	return w
@@ -125,7 +128,8 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
 	w := firmsWorld(t)
 	firmIs(t, w, "Lumenara Labs", "C: came last year for hardware/core roles only")
-	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) } // 23:59 on 30 Nov in Kolkata
+	firmIs(t, w, "Corvid Systems", "protected: came last year; connect only until 2026-12-01") // software roles with hardware words inside
+	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) }        // 23:59 on 30 Nov in Kolkata
 	firmIs(t, w, "Northgate Futures", "protected: came last year; connect only until 2026-12-01")
 	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC) } // midnight on 1 Dec in Kolkata
 	firmIs(t, w, "Northgate Futures", "C: came last year, not on campus by 2026-12-01")
@@ -148,7 +152,7 @@ func TestFirmsListsEveryKnownFirmInAState(t *testing.T) {
 		"campus":    "Quillon Research\n",
 		"closed":    "Example Capital\n",
 		"special":   "Brightwater\n",
-		"protected": "Northgate Futures\n",
+		"protected": "Corvid Systems\nNorthgate Futures\n",
 		"C":         "Lumenara Labs\n",
 	} {
 		if out, code := bpe(w, "firms", state); out != want || code != 0 {

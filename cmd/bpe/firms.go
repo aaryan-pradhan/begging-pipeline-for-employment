@@ -26,8 +26,10 @@ type firmSets struct {
 }
 
 // hardware matches a hardware or core role: a last-year firm that came only
-// for those has no claim on a software student.
-var hardware = regexp.MustCompile(`(?i)vlsi|fpga|asic|rtl|dft|physical design|design verif|analog|silicon|ic design|hardware|electrical|electronic|embedded|firmware|semiconductor|mining|civil|structur`)
+// for those has no claim on a software student. Whole words only, so
+// "Infrastructure" or "Electronic Trading" stay software.
+// ponytail: a fixed word list; a core role it misses leaves its firm protected, the safe side. Add words as they show up.
+var hardware = regexp.MustCompile(`(?i)\b(vlsi|fpga|asic|rtl|dft|physical design|design verification|analog|silicon|ic design|hardware|electrical|electronics|embedded|firmware|semiconductors?|mining engineer\w*|civil|structural)\b`)
 
 var (
 	notFirmChar   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
