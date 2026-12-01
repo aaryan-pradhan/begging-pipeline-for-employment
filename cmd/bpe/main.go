@@ -214,7 +214,7 @@ func backup(profile, subject string, names ...string) string {
 		return ""
 	}
 	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
-	unstage := func() { // leave the index as the student had it
+	unstage := func() { // put these paths back to HEAD in the index, so nothing of bpe's waits to be committed
 		if len(staged) > 0 {
 			git(append([]string{"reset", "-q", "--"}, literal(paths)...)...)
 		}
