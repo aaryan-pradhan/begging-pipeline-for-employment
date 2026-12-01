@@ -2,11 +2,18 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	stdhtml "html"
 	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -239,7 +246,90 @@ func imapQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
+// mailText is a mail's body as one line of text: its plain-text part,
+// else its HTML part with the tags stripped.
+type mailText struct {
+	sender, subject, messageID, inReplyTo, body string
+	date                                        time.Time // zero when the mail has no readable Date
+}
+
+var (
+	tags    = regexp.MustCompile(`<[^>]*>`)
+	decoder = &mime.WordDecoder{}
+)
+
+// parseMail reads one raw mail.
+func parseMail(raw string) mailText {
+	msg, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		return mailText{}
+	}
+	h := func(k string) string {
+		v := msg.Header.Get(k)
+		if d, err := decoder.DecodeHeader(v); err == nil {
+			v = d
+		}
+		return strings.Join(strings.Fields(v), " ")
+	}
+	m := mailText{sender: h("From"), subject: h("Subject"), messageID: h("Message-ID"), inReplyTo: h("In-Reply-To")}
+	m.date, _ = msg.Header.Date()
+	plain, html := bodyParts(msg.Header.Get("Content-Type"), msg.Header.Get("Content-Transfer-Encoding"), msg.Body)
+	if plain == "" {
+		plain = stdhtml.UnescapeString(tags.ReplaceAllString(html, " "))
+	}
+	m.body = strings.Join(strings.Fields(plain), " ")
+	return m
+}
+
+// bodyParts finds the first plain-text and the first HTML part of a body,
+// decoded. Attachments don't count.
+// ponytail: text is taken as UTF-8 whatever its charset; decode others if a real mail needs it.
+func bodyParts(contentType, encoding string, body io.Reader) (plain, html string) {
+	mt, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		mt = "text/plain" // a mail without a Content-Type is plain text
+	}
+	if strings.HasPrefix(mt, "multipart/") {
+		parts := multipart.NewReader(body, params["boundary"])
+		for {
+			p, err := parts.NextPart()
+			if err != nil {
+				return plain, html
+			}
+			if strings.HasPrefix(strings.ToLower(p.Header.Get("Content-Disposition")), "attachment") {
+				continue
+			}
+			pl, ht := bodyParts(p.Header.Get("Content-Type"), p.Header.Get("Content-Transfer-Encoding"), p)
+			plain, html = cmp.Or(plain, pl), cmp.Or(html, ht)
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "base64":
+		body = base64.NewDecoder(base64.StdEncoding, body)
+	case "quoted-printable":
+		body = quotedprintable.NewReader(body)
+	}
+	b, _ := io.ReadAll(body)
+	switch mt {
+	case "text/plain":
+		return string(b), ""
+	case "text/html":
+		return "", string(b)
+	}
+	return "", ""
+}
+
 // ingest reads one raw mail into a message, sorted.
 func ingest(raw string) store.Message {
-	return store.Message{Class: "human-asks"}
+	m := parseMail(raw)
+	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject, Class: "human-asks"}
+	if r := []rune(m.body); len(r) > 300 {
+		msg.Snippet = string(r[:300])
+	} else {
+		msg.Snippet = m.body
+	}
+	if !m.date.IsZero() {
+		msg.Date = m.date.UTC().Format(time.RFC3339)
+	}
+	return msg
 }

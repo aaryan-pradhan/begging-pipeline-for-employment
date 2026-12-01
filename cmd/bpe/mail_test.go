@@ -294,3 +294,31 @@ func TestUIDValidityChangeStopsThatAccount(t *testing.T) {
 		t.Fatalf("mailboxes %q: the changed account keeps its last UID", got)
 	}
 }
+
+func TestIngestKeepsTheMailsFields(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	date := time.Date(2026, 1, 10, 9, 15, 0, 0, time.FixedZone("", 5*3600+1800))
+	long := strings.Repeat("word ", 100)
+	s.addRaw(offcampus, 3, date, "From: Ann Lee <ann@acme.example.com>\r\nSubject: =?UTF-8?Q?Caf=C3=A9_chat?=\r\n"+
+		"Date: Sat, 10 Jan 2026 09:15:00 +0530\r\nMessage-ID: <m3@acme.example.com>\r\nIn-Reply-To: <a1@example.com>\r\n"+
+		"Content-Type: text/plain; charset=utf-8\r\n\r\nHello   Asha,\r\n\r\n"+long+"\r\n")
+	s.addRaw(offcampus, 4, date, "From: Bo Chan <bo@globex.example.com>\r\nSubject: Html only\r\nDate: Sat, 10 Jan 2026 09:15:00 +0530\r\n"+
+		"MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b1\r\n\r\n--b1\r\n"+
+		"Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"+
+		"<html><body><p>Are you <b>free</b> for a call?</p><p>R&amp;D team</p></body></html>\r\n--b1--\r\n")
+	s.addRaw(offcampus, 5, date, "From: Cy Dee <cy@initech.example.com>\r\nSubject: Both\r\nDate: Sat, 10 Jan 2026 09:15:00 +0530\r\n"+
+		"Content-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"+
+		"UGxhaW4gd2lucw==\r\n--b2\r\nContent-Type: text/html\r\n\r\n<p>HTML loses</p>\r\n--b2--\r\n")
+	bpe(w, "mail", "poll", "offcampus")
+	got := query(t, w, "SELECT uid, message_id, in_reply_to, sender, subject, snippet, date FROM messages ORDER BY uid")
+	snippet := ("Hello Asha, " + strings.TrimSpace(long))[:300]
+	want := []string{
+		"3 | <m3@acme.example.com> | <a1@example.com> | Ann Lee <ann@acme.example.com> | Café chat | " + snippet + " | 2026-01-10T03:45:00Z",
+		"4 |  |  | Bo Chan <bo@globex.example.com> | Html only | Are you free for a call? R&D team | 2026-01-10T03:45:00Z",
+		"5 |  |  | Cy Dee <cy@initech.example.com> | Both | Plain wins | 2026-01-10T03:45:00Z",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("messages\n%q\nwant\n%q", got, want)
+	}
+}
