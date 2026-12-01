@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -93,6 +94,9 @@ func guards(dir string) []string {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
 			continue // tracked but deleted in the working tree
+		}
+		if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+			continue // binary, by git's own test; its bytes match patterns by chance
 		}
 		for i, line := range strings.Split(string(b), "\n") {
 			for _, p := range lineProblems(f, line) {

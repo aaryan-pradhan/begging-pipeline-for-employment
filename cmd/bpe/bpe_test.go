@@ -552,3 +552,10 @@ func TestCheckFailsOnAnAddressFollowedByAColon(t *testing.T) {
 		t.Errorf("got %q, want notes.md:1 flagged", out)
 	}
 }
+
+func TestCheckSkipsBinaryFiles(t *testing.T) {
+	w := gitTree(t, map[string]string{"logo.png": "\x89PNG\x00\x01\x1a~" + "/\xff\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "logo.png") {
+		t.Errorf("flagged a binary file: %q", out)
+	}
+}
