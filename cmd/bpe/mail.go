@@ -67,7 +67,7 @@ func mailPoll(w world, args []string) string {
 	if srt.firms, err = store.Firms(db); err != nil {
 		return "error: " + err.Error()
 	}
-	senders, err := store.Senders(db, append(notFirms, "noise")...) // people, not robots or the student
+	senders, err := store.Senders(db, slices.Concat(notFirms, []string{"noise"})...) // people, not robots or the student
 	if err != nil {
 		return "error: " + err.Error()
 	}

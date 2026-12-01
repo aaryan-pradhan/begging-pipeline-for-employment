@@ -271,7 +271,7 @@ func when(text string, sent time.Time, loc *time.Location) string {
 		y, _ := strconv.Atoi(year)
 		if y == 0 {
 			y = sent.Year()
-			if s := sent.In(loc); time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc).Before(time.Date(s.Year(), s.Month(), s.Day()-30, 0, 0, 0, 0, loc)) { // by date, not time of day
+			if time.Date(y, mm.Month(), d, 0, 0, 0, 0, loc).Before(time.Date(sent.Year(), sent.Month(), sent.Day()-30, 0, 0, 0, 0, loc)) { // by date, not time of day
 				y++
 			}
 		}

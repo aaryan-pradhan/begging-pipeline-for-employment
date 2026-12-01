@@ -131,7 +131,7 @@ func Firms(path string) ([]string, error) {
 // Senders is the From line of every stored mail whose class is none of
 // skip.
 func Senders(path string, skip ...string) ([]string, error) {
-	return textColumn(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN (?"+strings.Repeat(", ?", len(skip)-1)+")", skip...)
+	return textColumn(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(skip)), ", ")+")", skip...)
 }
 
 // textColumn runs a query that yields one text column.
