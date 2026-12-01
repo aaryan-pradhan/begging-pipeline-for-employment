@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,6 +40,15 @@ func TestSecondApplyToTheSameRoleIsRefused(t *testing.T) {
 	out, code := bpe(w, "add", "applications", "acme", "QR", "Pune", "https://jobs.example.com/1", "CV_Quant", "submitted")
 	if want := "already logged: acme https://jobs.example.com/1\n"; out != want || code != 0 {
 		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("applications rows = %d (%v), want 1", n, err)
 	}
 }
 
@@ -452,11 +462,12 @@ func TestCheckFailsOnAPhoneNumber(t *testing.T) {
 
 func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
 	w := gitTree(t, map[string]string{
-		"store/store.go": "package store\n\nimport (\n\t\"database/sql\"\n\n\t_ \"modernc.org/sqlite\"\n)\n\nfunc Add(db *sql.DB) { db.Exec(\"INSERT\") }\n",
-		"app/imports.go": "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
-		"app/driver.go":  "package app\n\nimport _ \"modernc.org/sqlite\"\n",
-		"app/runs.go":    "package app\n\nfunc F(db interface{ QueryRow(string) any }) {\n\tdb.QueryRow(\"SELECT 1\")\n}\n",
-		"app/clean.go":   "package app\n\nimport \"os/exec\"\n\nfunc G() { exec.Command(\"ls\").Run() }\n",
+		"store/store.go":  "package store\n\nimport (\n\t\"database/sql\"\n\n\t_ \"modernc.org/sqlite\"\n)\n\nfunc Add(db *sql.DB) { db.Exec(\"INSERT\") }\n",
+		"app/imports.go":  "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"app/driver.go":   "package app\n\nimport _ \"modernc.org/sqlite\"\n",
+		"app/runs.go":     "package app\n\nfunc F(db interface{ QueryRow(string) any }) {\n\tdb.QueryRow(\"SELECT 1\")\n}\n",
+		"app/clean.go":    "package app\n\nimport \"os/exec\"\n\nfunc G() { exec.Command(\"ls\").Run() }\n",
+		"app/app_test.go": "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n", // a test may check what landed
 	})
 	out, code := bpe(w, "check")
 	for _, want := range []string{"app/imports.go:3", "app/driver.go:3", "app/runs.go:4"} {
@@ -464,8 +475,8 @@ func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
 			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
 		}
 	}
-	if strings.Contains(out, "store.go") || strings.Contains(out, "clean.go") {
-		t.Errorf("flagged the store or a clean file: %q", out)
+	if strings.Contains(out, "store.go") || strings.Contains(out, "clean.go") || strings.Contains(out, "app_test.go") {
+		t.Errorf("flagged the store, a clean file or a test: %q", out)
 	}
 }
 
@@ -484,9 +495,9 @@ func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
 		"error: phone.md:1: phone number",
 		"error: app/db.go:3: SQL outside the store",
 	}
-	for _, w := range want {
-		if !strings.Contains(out, w+"\n") {
-			t.Errorf("missing %q in %q", w, out)
+	for _, line := range want {
+		if !strings.Contains(out, line+"\n") {
+			t.Errorf("missing %q in %q", line, out)
 		}
 	}
 	if strings.Contains(out, "clean.go") {

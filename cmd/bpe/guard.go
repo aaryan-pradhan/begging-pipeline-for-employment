@@ -87,7 +87,8 @@ func guards(dir string) []string {
 				fails = append(fails, fmt.Sprintf("error: %s:%d: %s", f, i+1, p))
 			}
 		}
-		if strings.HasSuffix(f, ".go") && path.Dir(f) != storeDir {
+		// A test may query the database to check what landed there.
+		if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") && path.Dir(f) != storeDir {
 			for _, n := range sqlLines(b) {
 				fails = append(fails, fmt.Sprintf("error: %s:%d: SQL outside the store", f, n))
 			}
@@ -96,7 +97,8 @@ func guards(dir string) []string {
 	return fails
 }
 
-// storeDir is the one package that may import the SQL driver or run SQL.
+// storeDir is the one package that may import the SQL driver or run SQL,
+// apart from tests.
 const storeDir = "store"
 
 // sqlCalls are the database/sql methods that run SQL.
