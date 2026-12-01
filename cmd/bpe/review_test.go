@@ -129,3 +129,68 @@ func TestReviewKeepsAWordLongerThan80Whole(t *testing.T) {
 	want(t, w, "review 1 pending", 0, "review", "add", "dm", "Beta", "Bo Chen", "-", "x", draft(t, "Hi Bo, is this role open? "+url+" Thanks."))
 	want(t, w, "[1] Bo Chen · Beta · dm\n    why: x\n\nHi Bo, is this role open?\n"+url+"\nThanks.", 0, "review")
 }
+
+// rows is the reviews table as "id status" lines, oldest first.
+func rows(t *testing.T, w world) string {
+	t.Helper()
+	return strings.Join(query(t, w, "SELECT id || ' ' || status FROM reviews ORDER BY id"), ", ")
+}
+
+func TestReviewEditRefusesAnEditThatFailsTheChecks(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	bad := strings.Replace(goodEmail, "Hi Ann,", "Hi <First name>,", 1)
+	want(t, w, "error: placeholder: <First name>", 1, "review", "edit", "1", draft(t, bad))
+	if got := query(t, w, "SELECT status, text = draft FROM reviews WHERE id = 1"); got[0] != "pending | 1" {
+		t.Fatalf("review 1: %q", got)
+	}
+}
+
+func TestReviewEditKeepsTheDraftAndStaysPending(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	edited := strings.Replace(goodEmail, "Hi Ann,", "Hi Ann and Bo,", 1)
+	want(t, w, "review 1 pending (edited)", 0, "review", "edit", "1", draft(t, edited))
+	if got := query(t, w, "SELECT status, draft, text FROM reviews WHERE id = 1"); got[0] != "pending | "+goodEmail+" | "+edited {
+		t.Fatalf("review 1: %q", got)
+	}
+}
+
+func TestReviewApproveAndDrop(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 1 approved", 0, "review", "approve", "1")
+	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
+	want(t, w, "error: review 2 is dropped\nerror: no review 9", 1, "review", "approve", "2", "9")
+	if got := rows(t, w); got != "1 approved, 2 dropped" {
+		t.Fatalf("reviews: %s", got)
+	}
+}
+
+func TestReviewApprovesSeveralAtOnce(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 1 approved\nreview 2 approved", 0, "review", "approve", "1", "2")
+}
+
+func TestReviewApproveOfANonNumberIsNoReview(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "error: no review x", 1, "review", "approve", "x")
+}
+
+func TestReviewEditOfAnApprovedRowIsRefused(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "review 1 approved", 0, "review", "approve", "1")
+	want(t, w, "error: review 1 is approved", 1, "review", "edit", "1", draft(t, goodEmail))
+}
+
+func TestReviewUnknownCommandFailsClosed(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	want(t, w, "error: no review command show", 1, "review", "show", "2")
+	if got := rows(t, w); got != "1 pending, 2 pending" {
+		t.Fatalf("reviews: %s", got)
+	}
+}

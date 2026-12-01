@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
+	"strconv"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -250,4 +251,24 @@ func reviews(path, where string, args ...string) ([]Review, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ReviewByID is review id, and whether there is one.
+func ReviewByID(path string, id int) (Review, bool, error) {
+	rs, err := reviews(path, "WHERE id = ?", strconv.Itoa(id))
+	if err != nil || len(rs) == 0 {
+		return Review{}, false, err
+	}
+	return rs[0], true, nil
+}
+
+// SetReview sets review id's status, and its text unless text is "".
+func SetReview(path string, id int, status, text string) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec("UPDATE reviews SET status = ?, text = coalesce(?, text) WHERE id = ?", status, null(text), id)
+	return err
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,8 +55,79 @@ func review(w world, args []string) string {
 			return "error: " + err.Error()
 		}
 		return "review " + strconv.Itoa(id) + " pending" + backup(w.Profile, "Queue review "+strconv.Itoa(id), "bpe.db")
+	case "approve", "drop", "edit": // fail closed: only these words change a pending row
+	default:
+		return "error: no review command " + args[0]
 	}
-	return "error: no review command " + args[0]
+	status, text := map[string]string{"approve": "approved", "drop": "dropped", "edit": "pending"}[args[0]], ""
+	ids := args[1:]
+	if args[0] == "edit" {
+		b, err := os.ReadFile(args[2])
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		ids, text = args[1:2], string(b)
+	}
+	var out []string
+	for _, i := range ids {
+		r, msg := reviewIn(db, i)
+		if msg == "" && r.Status != "pending" {
+			msg = "error: review " + i + " is " + r.Status
+		}
+		if msg == "" && text != "" {
+			check := []string{r.Channel, cmp.Or(r.Firm, "-"), args[2]}
+			if r.CV != "" {
+				check = append(check, r.CV)
+			}
+			if v := msgCheck(w, check); v != "ok" { // the student's own words pass the same checks
+				msg = errorLines(v)
+			}
+		}
+		if msg == "" {
+			if err := store.SetReview(db, r.ID, status, text); err != nil {
+				msg = "error: " + err.Error()
+			} else if msg = "review " + i + " " + status; text != "" {
+				msg += " (edited)"
+			}
+		}
+		out = append(out, msg)
+	}
+	return strings.Join(out, "\n") + backup(w.Profile, strings.ToUpper(args[0][:1])+args[0][1:]+" review "+strings.Join(ids, " "), "bpe.db")
+}
+
+// reviewIn is review i from the database at db, or an error line.
+func reviewIn(db, i string) (store.Review, string) {
+	id, err := strconv.Atoi(i)
+	if err != nil {
+		return store.Review{}, "error: no review " + i
+	}
+	r, ok, err := store.ReviewByID(db, id)
+	if err != nil {
+		return r, "error: " + err.Error()
+	}
+	if !ok {
+		return r, "error: no review " + i
+	}
+	return r, ""
+}
+
+// reviewArity says whether the words after "review" are the right number
+// for its subcommand. An unknown one is review's to refuse.
+func reviewArity(a []string) bool {
+	if len(a) == 0 {
+		return true
+	}
+	switch a[0] {
+	case "add":
+		return len(a) == 7
+	case "edit":
+		return len(a) == 3
+	case "approve", "drop", "sent", "failed":
+		return len(a) >= 2
+	case "day":
+		return len(a) <= 2
+	}
+	return true
 }
 
 // dash is "" for "-", the word for "none".

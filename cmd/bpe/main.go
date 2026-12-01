@@ -43,6 +43,7 @@ const usage = `usage:
   bpe msg check <channel> <firm|-> <file> [CV]   one line per problem in a draft, or ok; channel: email, dm, inmail, invite, reply, form or campus
   bpe review   every pending draft, wrapped at 80, or 0
   bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>   queue a draft for the student's yes, if it passes bpe msg check
+  bpe review approve|drop <id>...   bpe review edit <id> <file>   (stays pending; the draft is kept; checks run again)
   bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
@@ -75,7 +76,7 @@ func run(args []string, out io.Writer, w world) int {
 	case len(args) >= 5 && len(args) <= 6 && args[0] == "msg" && args[1] == "check":
 		msg = msgCheck(w, args[2:])
 		failed = msg != "ok"
-	case len(args) == 8 && args[0] == "review" && args[1] == "add", len(args) >= 1 && args[0] == "review" && (len(args) == 1 || args[1] != "add"):
+	case len(args) >= 1 && args[0] == "review" && reviewArity(args[1:]):
 		msg = review(w, args[1:])
 	default:
 		fmt.Fprintln(out, usage)
