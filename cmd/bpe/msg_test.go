@@ -170,3 +170,11 @@ func TestFirmGateRefusesClosedCampusAndProtectedFirms(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnknownChannelIsAnError(t *testing.T) {
+	w := cvWorld(t)
+	out, code := checkDraft(t, w, "emial", "-", goodEmail, "CV_Quant")
+	if want := "error: no channel emial; want email, dm, inmail, invite, reply, form or campus\n"; out != want || code != 1 {
+		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}

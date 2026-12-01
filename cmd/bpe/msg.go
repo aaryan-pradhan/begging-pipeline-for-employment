@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,6 +16,9 @@ import (
 var maxWords = map[string]int{"email": 100, "dm": 50, "inmail": 50}
 
 const maxInviteChars = 200
+
+// channels are the ways a message goes out; campus is the college channel.
+var channels = []string{"email", "dm", "inmail", "invite", "reply", "form", "campus"}
 
 // label matches a line that starts with a draft's scaffolding, like
 // "Hook:" or "**Body:**", left in by mistake.
@@ -57,6 +61,9 @@ func cvFacts(profile, cv string) (string, bool) {
 // violation, or "ok".
 func msgCheck(w world, args []string) string {
 	channel, cv := args[0], strings.Join(args[3:], "")
+	if !slices.Contains(channels, channel) { // a typo would skip the channel's rules
+		return "error: no channel " + channel + "; want " + strings.Join(channels[:len(channels)-1], ", ") + " or " + channels[len(channels)-1]
+	}
 	b, err := os.ReadFile(args[2])
 	if err != nil {
 		return "error: " + err.Error()
