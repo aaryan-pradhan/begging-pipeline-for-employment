@@ -134,9 +134,16 @@ func backup(profile, subject string, names ...string) string {
 	}
 	var files []string // what changed on disk: a linked file's target, never the link
 	for _, f := range names {
-		if target := resolved(filepath.Join(profile, f)); target == "" {
-			files = append(files, f) // gone: git may still have a deletion to commit
-		} else if rel, err := filepath.Rel(resolved(profile), target); err == nil && filepath.IsLocal(rel) {
+		target := resolved(filepath.Join(profile, f))
+		if target == "" { // gone: git may still have a deletion to commit, under its folder's real name
+			dir := resolved(filepath.Join(profile, filepath.Dir(f)))
+			if dir == "" { // its folder is gone too
+				files = append(files, f)
+				continue
+			}
+			target = filepath.Join(dir, filepath.Base(f))
+		}
+		if rel, err := filepath.Rel(resolved(profile), target); err == nil && filepath.IsLocal(rel) {
 			files = append(files, rel)
 		} // else it lives outside profile/, so it isn't the profile's to back up
 	}

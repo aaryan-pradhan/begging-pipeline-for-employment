@@ -942,3 +942,25 @@ func TestARejectedPushSaysWhy(t *testing.T) {
 		t.Fatalf("got %q, want the push's rejection in the warning", out)
 	}
 }
+
+func TestTextRemovedUnderALinkedCVFolderIsCommitted(t *testing.T) {
+	w, git := profileRepo(t)
+	if err := os.Rename(filepath.Join(w.Profile, "cv"), filepath.Join(w.Profile, "cvs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("cvs", filepath.Join(w.Profile, "cv")); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "setup"); code != 0 {
+		t.Fatalf("setup: got %q (exit %d)", out, code)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Link the CV folder")
+	w.Pdftotext = "false" // every extraction fails, so setup removes the old text
+	if out, code := bpe(w, "setup"); strings.Contains(out, "warning") || code != 1 {
+		t.Fatalf("setup: got %q (exit %d), want extraction errors and no warning (exit 1)", out, code)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "cvs/CV_Quant.txt\ncvs/CV_Software.txt" {
+		t.Fatalf("last commit has %q, want both removed texts", files)
+	}
+}
