@@ -35,7 +35,7 @@ const usage = `usage:
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
   bpe setup   extract each CV's text beside its PDF in profile/cv/
-  bpe check   what is missing from the setup, then gofmt, go vet and all tests`
+  bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
 // starts with "error", 2 for an unknown command.
@@ -110,10 +110,11 @@ func addApplication(db *sql.DB, now time.Time, args []string) string {
 }
 
 // check checks the student's setup, then runs the contributor checks in
-// the project folder: gofmt, go vet and all tests. It prints one error
+// the project folder: the guards, gofmt, go vet and all tests. It prints one error
 // line per failure, or "ok".
 func check(w world) string {
 	dir, fails := filepath.Dir(w.Profile), setupProblems(w)
+	fails = append(fails, guards(dir)...)
 	sh := func(name string, args ...string) (string, bool) {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir

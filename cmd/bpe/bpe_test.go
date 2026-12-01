@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -378,5 +379,42 @@ func TestSetupClearsStaleTextForAPDFDatedInTheFuture(t *testing.T) {
 	bpe(w, "setup")
 	if out, _ := bpe(w, "check"); strings.Contains(out, "changed since") {
 		t.Fatalf("setup didn't clear the stale-text error: %q", out)
+	}
+}
+
+// gitTree is fakeWorld inside a throwaway project folder that is a git
+// repository tracking files, so check's guards have something to scan.
+func gitTree(t *testing.T, files map[string]string) world {
+	w := fakeWorld(t)
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
+	for name, text := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	return w
+}
+
+// The guard samples below are split across string concatenations so this
+// file itself doesn't trip the guards it tests.
+func TestCheckFailsOnAnAbsoluteHomePath(t *testing.T) {
+	for _, line := range []string{"see /Users" + "/jane/apply", "cd /home" + "/jane/x", "dir, _ := os.User" + "HomeDir()", "cat $" + "HOME/notes", "cp cv.pdf ~" + "/Desktop"} {
+		w := gitTree(t, map[string]string{"notes.md": "first line\n" + line + "\n"})
+		out, code := bpe(w, "check")
+		if !strings.Contains(out, "error: notes.md:2: absolute home path\n") || code != 1 {
+			t.Errorf("%q: got %q (exit %d), want a line naming notes.md:2 (exit 1)", line, out, code)
+		}
 	}
 }
