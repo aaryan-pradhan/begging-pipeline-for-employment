@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,8 +22,11 @@ var errNoDetails = errors.New("no details.toml in profile/; copy it from example
 // [section], # comments); add arrays or multi-line strings when a field needs one.
 func details(profile string) (map[string]string, error) {
 	b, err := os.ReadFile(filepath.Join(profile, "details.toml"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNoDetails
+	}
+	if err != nil {
+		return nil, fmt.Errorf("details.toml can't be read: %w", err)
 	}
 	m, section := map[string]string{}, ""
 	for i, line := range strings.Split(string(b), "\n") {
@@ -30,8 +34,9 @@ func details(profile string) (map[string]string, error) {
 		if line == "" || line[0] == '#' {
 			continue
 		}
-		if line[0] == '[' && strings.HasSuffix(line, "]") {
-			section = strings.TrimSpace(line[1:len(line)-1]) + "."
+		if h, _, _ := strings.Cut(line, "#"); strings.HasPrefix(h, "[") && strings.HasSuffix(strings.TrimSpace(h), "]") {
+			h = strings.TrimSpace(h)
+			section = strings.TrimSpace(h[1:len(h)-1]) + "."
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
@@ -119,9 +124,9 @@ func answer(profile, topic string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	best, t := -1, strings.ToLower(topic)
+	best, t := -1, strings.ToLower(strings.TrimSpace(topic))
 	for i, x := range s {
-		if strings.Contains(strings.ToLower(x.question), t) && (best < 0 || len(x.question) < len(s[best].question)) {
+		if t != "" && strings.Contains(strings.ToLower(x.question), t) && (best < 0 || len(x.question) < len(s[best].question)) {
 			best = i
 		}
 	}
@@ -145,7 +150,11 @@ func addAnswer(profile, question, ans string) string {
 	if err != nil {
 		return "error: " + errNoAnswers.Error()
 	}
-	lines, line := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), "- "+q+": "+a
+	var lines []string
+	if text := strings.TrimSuffix(string(b), "\n"); text != "" {
+		lines = strings.Split(text, "\n")
+	}
+	line := "- " + q + ": " + a
 	i := slices.IndexFunc(lines, func(l string) bool {
 		old, ok := parseAnswer(l)
 		return ok && strings.EqualFold(old.question, q)
@@ -155,7 +164,11 @@ func addAnswer(profile, question, ans string) string {
 	} else {
 		lines[i] = line
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	// Write a copy, then swap it in, so a crash mid-write can't empty the file.
+	if err := os.WriteFile(path+".tmp", []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		return "error: " + err.Error()
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
 		return "error: " + err.Error()
 	}
 	return "answer: " + q
@@ -219,14 +232,15 @@ const (
 	noCVs       = "error: no CV PDFs in profile/cv/"
 )
 
-// cvs lists the CV PDFs in profile/cv/; each one's text goes beside it.
+// cvs lists the CV PDFs in profile/cv/ (.pdf in any case); each one's
+// text goes beside it.
 func cvs(profile string) []string {
-	pdfs, _ := filepath.Glob(filepath.Join(profile, "cv", "*.pdf"))
-	return pdfs
+	files, _ := filepath.Glob(filepath.Join(profile, "cv", "*"))
+	return slices.DeleteFunc(files, func(f string) bool { return !strings.EqualFold(filepath.Ext(f), ".pdf") })
 }
 
 // textOf is where a CV PDF's extracted text lives.
-func textOf(pdf string) string { return strings.TrimSuffix(pdf, ".pdf") + ".txt" }
+func textOf(pdf string) string { return strings.TrimSuffix(pdf, filepath.Ext(pdf)) + ".txt" }
 
 // setup prepares the profile: it extracts each CV PDF's text with
 // pdftotext into a .txt beside it. Failures print first.
@@ -259,7 +273,8 @@ var (
 )
 
 // secrets reads profile/secrets.env, the only place secrets live: one
-// KEY=value per line, # comments.
+// KEY=value per line, as a shell env file has them (# comments, an
+// optional "export ", values optionally in quotes).
 func secrets(profile string) (map[string]string, error) {
 	b, err := os.ReadFile(filepath.Join(profile, "secrets.env"))
 	if err != nil {
@@ -267,9 +282,15 @@ func secrets(profile string) (map[string]string, error) {
 	}
 	m := map[string]string{}
 	for _, line := range strings.Split(string(b), "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && !strings.HasPrefix(k, "#") {
-			m[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
 		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		m[strings.TrimSpace(strings.TrimPrefix(k, "export "))] = v
 	}
 	return m, nil
 }
@@ -311,10 +332,14 @@ func setupProblems(w world) []string {
 	}
 	if s, err := secrets(w.Profile); err == nil {
 		for _, k := range secretKeys {
-			if s[k] == "" {
+			if v, ok := s[k]; !ok {
 				p = append(p, "error: secrets.env: "+k+" is missing")
+			} else if v == "" {
+				p = append(p, "error: secrets.env: "+k+" is empty")
 			}
 		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		p = append(p, "error: secrets.env can't be read: "+err.Error())
 	}
 	return p
 }

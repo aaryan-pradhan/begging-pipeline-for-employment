@@ -230,6 +230,11 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			"error: details.toml: phone is missing"},
 		{"unreadable details", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name Asha Rao\n") },
 			`error: details.toml line 1: want field = "value"`},
+		{"unreadable details.toml", func(t *testing.T, w *world) { os.Chmod(filepath.Join(w.Profile, "details.toml"), 0) },
+			"error: details.toml can't be read: open " + "PROFILE/details.toml: permission denied"},
+		{"empty secret", func(t *testing.T, w *world) {
+			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_CAMPUS=\"\"\nMAIL_PASSWORD_PLACEMENT=x\n")
+		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is empty"},
 		{"empty field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "roll = \"\"\n") },
 			"error: details.toml: roll is empty"},
 		{"no CVs", func(t *testing.T, w *world) { os.RemoveAll(filepath.Join(w.Profile, "cv")) },
@@ -247,6 +252,7 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			w := exampleWorld(t)
 			c.spoil(t, &w)
 			out, code := bpe(w, "check")
+			c.want = strings.ReplaceAll(c.want, "PROFILE", w.Profile)
 			if !strings.Contains("\n"+out, "\n"+c.want+"\n") || code != 1 {
 				t.Fatalf("got %q (exit %d), want a line %q (exit 1)", out, code, c.want)
 			}
@@ -268,5 +274,50 @@ func TestAnswerAddWithoutItsArgumentsPrintsUsage(t *testing.T) {
 	w := exampleWorld(t)
 	if out, code := bpe(w, "answer", "add"); !strings.HasPrefix(out, "usage:") || code != 2 {
 		t.Fatalf("got %q (exit %d), want usage (exit 2)", out, code)
+	}
+}
+
+func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
+	w := exampleWorld(t)
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+	write(t, w, "details.toml", strings.Replace(string(b), "[emails]", "[emails] # my three accounts", 1))
+	write(t, w, "secrets.env", "export MAIL_PASSWORD_OFFCAMPUS='x'\nMAIL_PASSWORD_CAMPUS=\"x\"\nMAIL_PASSWORD_PLACEMENT=x\n")
+	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.edu\n" {
+		t.Fatalf("get: got %q", out)
+	}
+	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
+		t.Fatalf("check: got %q (exit %d), want ok", out, code)
+	}
+}
+
+func TestSetupTakesUpperCasePDFNames(t *testing.T) {
+	w := exampleWorld(t)
+	cv := filepath.Join(w.Profile, "cv")
+	os.Remove(filepath.Join(cv, "CV_Software.pdf"))
+	os.Remove(filepath.Join(cv, "CV_Software.txt"))
+	os.Rename(filepath.Join(cv, "CV_Quant.pdf"), filepath.Join(cv, "CV_Quant.PDF"))
+	os.Remove(filepath.Join(cv, "CV_Quant.txt"))
+	if out, _ := bpe(w, "setup"); out != "extracted: cv/CV_Quant.txt\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestAnswerToAnEmptyTopicOrIntoAnEmptyFile(t *testing.T) {
+	w := exampleWorld(t)
+	if out, code := bpe(w, "answer", " "); out != "error: no answer for  \n" || code != 1 {
+		t.Fatalf("empty topic: got %q (exit %d)", out, code)
+	}
+	write(t, w, "answers.md", "")
+	bpe(w, "answer", "add", "Q", "A")
+	if b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md")); string(b) != "- Q: A\n" {
+		t.Fatalf("answers.md is %q", b)
+	}
+}
+
+func TestGetSaysWhenDetailsCantBeRead(t *testing.T) {
+	w := exampleWorld(t)
+	os.Chmod(filepath.Join(w.Profile, "details.toml"), 0)
+	if out, _ := bpe(w, "get", "name"); !strings.HasPrefix(out, "error: details.toml can't be read: ") {
+		t.Fatalf("got %q", out)
 	}
 }
