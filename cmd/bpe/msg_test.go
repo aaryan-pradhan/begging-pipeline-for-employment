@@ -54,9 +54,15 @@ func TestACleanDraftPrintsOk(t *testing.T) {
 		channel, draft string
 		cv             []string
 	}{{"email", goodEmail, []string{"CV_Quant"}}, {"dm", goodDM, nil}} {
-		if out, code := checkDraft(t, w, c.channel, "Acme", c.draft, c.cv...); out != "ok\n" || code != 0 {
-			t.Errorf("%s: got %q (exit %d), want \"ok\" (exit 0)", c.channel, out, code)
-		}
+		wantOK(t, w, c.channel, "Acme", c.draft, c.cv...)
+	}
+}
+
+// wantOK runs the check and wants exactly "ok" and exit 0.
+func wantOK(t *testing.T, w world, channel, firm, draft string, cv ...string) {
+	t.Helper()
+	if out, code := checkDraft(t, w, channel, firm, draft, cv...); out != "ok\n" || code != 0 {
+		t.Errorf("%s to %s: got %q (exit %d), want \"ok\" (exit 0)", channel, firm, out, code)
 	}
 }
 
@@ -72,27 +78,21 @@ func wantViolation(t *testing.T, w world, channel, firm, draft, want string, cv 
 func TestLongMessagesAreFlagged(t *testing.T) {
 	w := cvWorld(t)
 	words40 := strings.Repeat(" word", 40)
-	if out, code := checkDraft(t, w, "email", "-", goodEmail+strings.Repeat(" word", 62), "CV_Quant"); out != "ok\n" || code != 0 {
-		t.Errorf("100 words under a Subject: line: got %q (exit %d), want ok", out, code) // the subject is not counted
-	}
-	wantViolation(t, w, "email", "-", goodEmail+strings.Repeat(" word", 63), "101 words > 100 for email", "CV_Quant")
-	wantViolation(t, w, "dm", "-", goodDM+words40, "60 words > 50 for dm")
-	wantViolation(t, w, "inmail", "-", goodDM+words40, "60 words > 50 for inmail")
-	wantViolation(t, w, "invite", "-", strings.Repeat("x", 210), "210 chars > 200 for invite")
-	if out, code := checkDraft(t, w, "invite", "-", strings.Repeat("é", 200)); out != "ok\n" || code != 0 {
-		t.Errorf("a 200-char invite: got %q (exit %d), want ok", out, code)
-	}
+	wantOK(t, w, "email", "Acme", goodEmail+strings.Repeat(" word", 62), "CV_Quant") // the subject is not counted
+	wantViolation(t, w, "email", "Acme", goodEmail+strings.Repeat(" word", 63), "101 words > 100 for email", "CV_Quant")
+	wantViolation(t, w, "dm", "Acme", goodDM+words40, "60 words > 50 for dm")
+	wantViolation(t, w, "inmail", "Acme", goodDM+words40, "60 words > 50 for inmail")
+	wantViolation(t, w, "invite", "Acme", strings.Repeat("x", 210), "210 chars > 200 for invite")
+	wantOK(t, w, "invite", "Acme", strings.Repeat("é", 200))
 }
 
 func TestLabelLinesAreFlaggedExceptInForms(t *testing.T) {
 	w := cvWorld(t)
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Hi Ann,", "Hook: Hi Ann,", 1), "label: Hook:", "CV_Quant")
-	wantViolation(t, w, "dm", "-", "**Body:** "+goodDM, "label: **Body:")
-	wantViolation(t, w, "dm", "-", "subject: hiring\n"+goodDM, "label: subject:")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "Hi Ann,", "Hook: Hi Ann,", 1), "label: Hook:", "CV_Quant")
+	wantViolation(t, w, "dm", "Acme", "**Body:** "+goodDM, "label: **Body:")
+	wantViolation(t, w, "dm", "Acme", "subject: hiring\n"+goodDM, "label: subject:")
 	form := "{\n \"Subject\": \"Finance\",\n \"Note to the recruiter\": \"None\"\n}"
-	if out, code := checkDraft(t, w, "form", "-", form); out != "ok\n" || code != 0 {
-		t.Errorf("form answers: got %q (exit %d), want ok", out, code)
-	}
+	wantOK(t, w, "form", "Acme", form)
 }
 
 func TestFlatteryAndFillerAreFlagged(t *testing.T) {
@@ -105,45 +105,41 @@ func TestFlatteryAndFillerAreFlagged(t *testing.T) {
 		{"I'm a huge fan of the desk.", `flattery: "huge fan"`},
 		{"Your fund — a rare fit.", `flattery: "—"`},
 	} {
-		wantViolation(t, w, "dm", "-", goodDM+" "+c.add, c.want)
+		wantViolation(t, w, "dm", "Acme", goodDM+" "+c.add, c.want)
 	}
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "(can start now)", "(excited to start)", 1), `flattery: "excited"`, "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "(can start now)", "(excited to start)", 1), `flattery: "excited"`, "CV_Quant")
 }
 
 func TestPlaceholdersAreFlagged(t *testing.T) {
 	w := cvWorld(t)
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Hi Ann,", "Hi <First name>,", 1), "placeholder: <First name>", "CV_Quant")
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "Asian venues", "[their product]", 1), "placeholder: [their product]", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "Hi Ann,", "Hi <First name>,", 1), "placeholder: <First name>", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "Asian venues", "[their product]", 1), "placeholder: [their product]", "CV_Quant")
 	for _, p := range []string{"{team}", "{}", "TODO", "TBD", "XXX", "Lorem"} {
-		wantViolation(t, w, "dm", "-", goodDM+" "+p+" ipsum.", "placeholder: "+p)
+		wantViolation(t, w, "dm", "Acme", goodDM+" "+p+" ipsum.", "placeholder: "+p)
 	}
 	long := "<" + strings.Repeat("x", 41) + ">"
-	if out, code := checkDraft(t, w, "dm", "-", goodDM+" "+long); out != "ok\n" || code != 0 {
-		t.Errorf("brackets around 41 chars: got %q (exit %d), want ok", out, code)
-	}
+	wantOK(t, w, "dm", "Acme", goodDM+" "+long)
 }
 
 func TestAMessageWithAClaimNotOnTheCVIsBlocked(t *testing.T) {
 	w := cvWorld(t)
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "15.2%", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "12.4%", "15.2%", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
 	// a fact on another variant is not on the one attached
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "3.4 Sharpe.", "3.4 Sharpe, and 99.58% accuracy.", 1), "claim not in CV_Quant: 99.58%", "CV_Quant")
-	wantViolation(t, w, "dm", "-", goodDM+" I manage 2,000 users.", "claim not in any CV: 2,000")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "3.4 Sharpe.", "3.4 Sharpe, and 99.58% accuracy.", 1), "claim not in CV_Quant: 99.58%", "CV_Quant")
+	wantViolation(t, w, "dm", "Acme", goodDM+" I manage 2,000 users.", "claim not in any CV: 2,000")
 	for _, ok := range []string{
 		goodDM + " My classifier hit 99.58% accuracy.", // without a CV, any variant's facts count
 		goodDM + " I ranked 24 of 300.",                // plain integers are not checked
 	} {
-		if out, code := checkDraft(t, w, "dm", "-", ok); out != "ok\n" || code != 0 {
-			t.Errorf("%q: got %q (exit %d), want ok", ok, out, code)
-		}
+		wantOK(t, w, "dm", "Acme", ok)
 	}
 }
 
 func TestAnEmailNeedsACVThatExists(t *testing.T) {
 	w := cvWorld(t)
-	wantViolation(t, w, "email", "-", goodEmail, "email without a CV")
-	wantViolation(t, w, "email", "-", goodEmail, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
-	wantViolation(t, w, "dm", "-", goodDM, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
+	wantViolation(t, w, "email", "Acme", goodEmail, "email without a CV")
+	wantViolation(t, w, "email", "Acme", goodEmail, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
+	wantViolation(t, w, "dm", "Acme", goodDM, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
 }
 
 func TestFirmGateRefusesClosedCampusAndProtectedFirms(t *testing.T) {
@@ -167,15 +163,13 @@ func TestFirmGateRefusesClosedCampusAndProtectedFirms(t *testing.T) {
 		{"invite", "Northgate Futures", "Hi Ann, I work on trading research tools."},
 		{"reply", "-", goodDM}, // - skips the gate
 	} {
-		if out, code := checkDraft(t, w, c.channel, c.firm, c.draft); out != "ok\n" || code != 0 {
-			t.Errorf("%s to %s: got %q (exit %d), want ok", c.channel, c.firm, out, code)
-		}
+		wantOK(t, w, c.channel, c.firm, c.draft)
 	}
 }
 
 func TestAnUnknownChannelIsAnError(t *testing.T) {
 	w := cvWorld(t)
-	out, code := checkDraft(t, w, "emial", "-", goodEmail, "CV_Quant")
+	out, code := checkDraft(t, w, "emial", "Acme", goodEmail, "CV_Quant")
 	if want := "error: no channel emial; want email, dm, inmail, invite, reply, form or campus\n"; out != want || code != 1 {
 		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
@@ -183,7 +177,7 @@ func TestAnUnknownChannelIsAnError(t *testing.T) {
 
 func TestAClaimInTheSubjectIsChecked(t *testing.T) {
 	w := cvWorld(t)
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "(can start now)", "(15.2% returns)", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "(can start now)", "(15.2% returns)", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
 }
 
 func TestACVWithoutTextSaysToRunSetup(t *testing.T) {
@@ -191,38 +185,32 @@ func TestACVWithoutTextSaysToRunSetup(t *testing.T) {
 	if err := os.Remove(filepath.Join(w.Profile, "cv", "CV_Quant.txt")); err != nil {
 		t.Fatal(err)
 	}
-	wantViolation(t, w, "email", "-", goodEmail, "no text for CV_Quant; run bpe setup", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", goodEmail, "no text for CV_Quant; run bpe setup", "CV_Quant")
 }
 
 func TestOneLineFormAnswersAreNotPlaceholders(t *testing.T) {
 	w := cvWorld(t)
-	if out, code := checkDraft(t, w, "form", "-", `{"Why us": "Your desk."}`); out != "ok\n" || code != 0 {
-		t.Errorf("got %q (exit %d), want ok", out, code)
-	}
-	wantViolation(t, w, "form", "-", `{"Why us": "I like {company}."}`, "placeholder: {company}")
+	wantOK(t, w, "form", "Acme", `{"Why us": "Your desk."}`)
+	wantViolation(t, w, "form", "Acme", `{"Why us": "I like {company}."}`, "placeholder: {company}")
 }
 
 func TestAClaimMustBeAWholeNumberOnTheCV(t *testing.T) {
 	w := cvWorld(t) // CV_Quant has 12.4% and 3.4
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "2.4%", 1), "claim not in CV_Quant: 2.4%", "CV_Quant")
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "12.4", 1), "claim not in CV_Quant: 12.4", "CV_Quant")
-	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "3.4 Sharpe", "3.45 Sharpe", 1), "claim not in CV_Quant: 3.45", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "12.4%", "2.4%", 1), "claim not in CV_Quant: 2.4%", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "12.4%", "12.4", 1), "claim not in CV_Quant: 12.4", "CV_Quant")
+	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "3.4 Sharpe", "3.45 Sharpe", 1), "claim not in CV_Quant: 3.45", "CV_Quant")
 }
 
 func TestFlatteryMatchesWholeWordsOnly(t *testing.T) {
 	w := cvWorld(t)
 	draft := goodDM + " I need it urgently for my fellowship."
-	if out, code := checkDraft(t, w, "dm", "-", draft); out != "ok\n" || code != 0 {
-		t.Errorf("got %q (exit %d), want ok", out, code)
-	}
-	wantViolation(t, w, "dm", "-", goodDM+" Fellow alumni said hi.", `flattery: "fellow"`)
+	wantOK(t, w, "dm", "Acme", draft)
+	wantViolation(t, w, "dm", "Acme", goodDM+" Fellow alumni said hi.", `flattery: "fellow"`)
 }
 
 func TestAFormAnswerListIsNotAPlaceholder(t *testing.T) {
 	w := cvWorld(t)
-	if out, code := checkDraft(t, w, "form", "-", `{"Skills": ["Python", "Go"]}`); out != "ok\n" || code != 0 {
-		t.Errorf("got %q (exit %d), want ok", out, code)
-	}
+	wantOK(t, w, "form", "Acme", `{"Skills": ["Python", "Go"]}`)
 }
 
 func TestAFirmWithNoNameIsAnError(t *testing.T) {
@@ -236,15 +224,13 @@ func TestAFirmWithNoNameIsAnError(t *testing.T) {
 func TestTheSubjectLineIsFoundDespiteCaseOrABOM(t *testing.T) {
 	w := cvWorld(t)
 	for _, d := range []string{"\ufeff" + goodEmail, strings.Replace(goodEmail, "Subject:", "subject:", 1)} {
-		if out, code := checkDraft(t, w, "email", "-", d, "CV_Quant"); out != "ok\n" || code != 0 {
-			t.Errorf("%q...: got %q (exit %d), want ok", d[:12], out, code)
-		}
+		wantOK(t, w, "email", "Acme", d, "CV_Quant")
 	}
 }
 
 func TestClaimsWithNoCVsAtAllSayToAddThem(t *testing.T) {
 	w := firmsWorld(t)
-	out, code := checkDraft(t, w, "dm", "-", goodDM+" My backtest hit a 3.4 Sharpe.")
+	out, code := checkDraft(t, w, "dm", "Acme", goodDM+" My backtest hit a 3.4 Sharpe.")
 	if want := "no CV PDFs in profile/cv/\n"; out != want || code != 1 {
 		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
