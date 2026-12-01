@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,5 +62,20 @@ func TestMissingProfileFolderSaysWhereToRun(t *testing.T) {
 	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
 	if want := "error: no profile/ folder here; run bpe from the project folder\n"; out != want || code != 1 {
 		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
+
+func TestCheckFailsOnAnUnformattedFile(t *testing.T) {
+	w := fakeWorld(t)
+	dir := t.TempDir() // a throwaway project folder
+	w.Profile = filepath.Join(dir, "profile")
+	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x.go": "package x\nfunc F(){}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := bpe(w, "check")
+	if !strings.HasPrefix(out, "error: gofmt: x.go needs formatting") || code != 1 {
+		t.Fatalf("got %q (exit %d), want a gofmt error naming x.go (exit 1)", out, code)
 	}
 }
