@@ -89,7 +89,10 @@ func TestLongMessagesAreFlagged(t *testing.T) {
 func TestLabelLinesAreFlaggedExceptInForms(t *testing.T) {
 	w := cvWorld(t)
 	wantViolation(t, w, "email", "Acme", strings.Replace(goodEmail, "Hi Ann,", "Hook: Hi Ann,", 1), "label: Hook:", "CV_Quant")
-	wantViolation(t, w, "dm", "Acme", "**Body:** "+goodDM, "label: **Body:")
+	wantViolation(t, w, "dm", "Acme", "**Body:** "+goodDM, "label: Body:")
+	wantViolation(t, w, "dm", "Acme", "Option 2: "+goodDM, "label: Option 2:")
+	wantOK(t, w, "dm", "Acme", "Ask me after 5:30 pm if easier.\n"+goodDM)
+	wantOK(t, w, "dm", "Acme", "Intro to ML: an A grade.\n"+goodDM)
 	wantViolation(t, w, "dm", "Acme", "subject: hiring\n"+goodDM, "label: subject:")
 	form := "{\n \"Subject\": \"Finance\",\n \"Note to the recruiter\": \"None\"\n}"
 	wantOK(t, w, "form", "Acme", form)
@@ -234,4 +237,39 @@ func TestClaimsWithNoCVsAtAllSayToAddThem(t *testing.T) {
 	if want := "no CV PDFs in profile/cv/\n"; out != want || code != 1 {
 		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
 	}
+}
+
+func TestOnlyAReplyMaySkipTheFirmGate(t *testing.T) {
+	w := cvWorld(t)
+	out, code := checkDraft(t, w, "email", "-", goodEmail, "CV_Quant")
+	if want := "error: - skips the firm gate only for a reply; name the firm\n"; out != want || code != 1 {
+		t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
+
+func TestAnEmptyDraftIsFlagged(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "dm", "Acme", " \n", "empty draft")
+	wantViolation(t, w, "email", "Acme", "Subject: Quant intern", "empty draft", "CV_Quant")
+}
+
+func TestACVWithoutTextOnlyBlocksClaims(t *testing.T) {
+	w := cvWorld(t)
+	if err := os.Remove(filepath.Join(w.Profile, "cv", "CV_Data.txt")); err != nil {
+		t.Fatal(err)
+	}
+	wantOK(t, w, "dm", "Acme", goodDM) // no claims, no CV named
+	wantViolation(t, w, "dm", "Acme", goodDM+" I hit a 3.4 Sharpe.", "no text for CV_Data; run bpe setup")
+}
+
+func TestAddressesLinksAndNumberListsAreNotPlaceholders(t *testing.T) {
+	w := cvWorld(t)
+	wantOK(t, w, "email", "Acme", goodEmail+" <asha.rao@example.com>", "CV_Quant")
+	wantOK(t, w, "dm", "Acme", goodDM+" See [my GitHub](https://example.com/asha).")
+	wantOK(t, w, "form", "Acme", `{"Years": [1, 2]}`)
+}
+
+func TestAMarkedUpSubjectLineIsTheSubject(t *testing.T) {
+	w := cvWorld(t)
+	wantOK(t, w, "email", "Acme", strings.Replace(goodEmail, "Subject:", "**Subject:**", 1), "CV_Quant")
 }

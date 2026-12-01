@@ -23,8 +23,13 @@ const maxInviteChars = 200
 var channels = []string{"email", "dm", "inmail", "invite", "reply", "form", "campus"}
 
 // label matches a line that starts with a draft's scaffolding, like
-// "Hook:" or "**Body:**", left in by mistake.
-var label = regexp.MustCompile(`(?im)^\W*(?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[^:\n]{0,10}:`)
+// "Hook:", "Option 2:" or "**Body:**", left in by mistake; group 1 is the
+// label without its markup. Only markup or a number may come before the
+// colon, so "Ask me after 5:30" is a sentence.
+var label = regexp.MustCompile(`(?im)^\W*((?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[ \t\d]*?)[*_ \t]*:`)
+
+// subject matches an email's first line when it is the subject, markup and all.
+var subject = regexp.MustCompile(`(?i)^\W*subject\b[*_ \t]*:`)
 
 // flattery is phrases that read as flattery, filler or AI-written, matched
 // as whole words ("gently", not "urgently"), ignoring case; the em dash
@@ -35,8 +40,12 @@ var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", 
 
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
 // TODO, TBD, XXX or lorem. Brackets around a quote are JSON, like a form's
-// one-line answers.
-var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]"\n]{1,40}\]|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+// one-line answers; <…> with an @ or / is an address; […] keeps a "(" after
+// it, so a Markdown link's text can be told apart.
+var placeholder = regexp.MustCompile(`<[^<>@/\n]{1,40}>|\[[^\[\]"\n]{1,40}\]\(?|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+
+// numList matches a JSON list of numbers, like a form's "[1, 2]".
+var numList = regexp.MustCompile(`^\[[\s.,]*\d[\d\s.,]*\]$`)
 
 // claim matches a whole number. Only one with a "." "," or "%" is checked,
 // and it must be one of the CV's own numbers: "2.4%" is not on a CV that
@@ -76,7 +85,11 @@ func msgCheck(w world, args []string) string {
 	if !slices.Contains(channels, channel) { // a typo would skip the channel's rules
 		return "error: no channel " + channel + "; want " + strings.Join(channels[:len(channels)-1], ", ") + " or " + channels[len(channels)-1]
 	}
-	if firm := args[1]; firm != "-" && len(rawWords(firm)) == 0 { // an unset variable would skip the firm gate
+	firm := args[1]
+	if firm == "-" && channel != "reply" { // only a thread that already exists has no firm to gate
+		return "error: - skips the firm gate only for a reply; name the firm"
+	}
+	if firm != "-" && len(rawWords(firm)) == 0 { // an unset variable would skip the firm gate
 		return "error: name a firm, or - for a reply in a thread"
 	}
 	b, err := os.ReadFile(args[2])
@@ -85,13 +98,16 @@ func msgCheck(w world, args []string) string {
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
 	body := text
-	if channel == "email" && strings.HasPrefix(strings.ToLower(text), "subject:") {
+	if channel == "email" && subject.MatchString(text) {
 		_, body, _ = strings.Cut(text, "\n")
 	}
 	var v []string
+	if strings.TrimSpace(body) == "" {
+		v = append(v, "empty draft")
+	}
 	if channel != "form" { // a form's answers are JSON keyed by its labels
-		for _, m := range label.FindAllString(body, -1) {
-			v = append(v, "label: "+strings.TrimSpace(m))
+		for _, m := range label.FindAllStringSubmatch(body, -1) {
+			v = append(v, "label: "+m[1]+":")
 		}
 	}
 	lower := strings.ReplaceAll(strings.ToLower(text), "’", "'") // a curly apostrophe too
@@ -107,10 +123,6 @@ func msgCheck(w world, args []string) string {
 	if cv == "" && channel == "email" {
 		v = append(v, "email without a CV")
 	}
-	on := cv
-	if cv == "" {
-		on = "any CV"
-	}
 	var claims []string
 	for _, n := range claim.FindAllString(text, -1) {
 		if strings.ContainsAny(n, ".,%") {
@@ -118,13 +130,18 @@ func msgCheck(w world, args []string) string {
 		}
 	}
 	switch facts, found, err := cvFacts(w.Profile, cv); {
+	case cv == "" && len(claims) == 0: // nothing to check against a CV
 	case err != nil:
 		v = append(v, err.Error()) // claims wait for the text
 	case cv != "" && !found:
 		v = append(v, "no CV file profile/cv/"+cv+".pdf")
-	case !found && len(claims) > 0:
+	case !found:
 		v = append(v, "no CV PDFs in profile/cv/")
 	default:
+		on := cv
+		if cv == "" {
+			on = "any CV"
+		}
 		onCV := claim.FindAllString(facts, -1)
 		for _, n := range claims {
 			if !slices.Contains(onCV, n) {
@@ -139,9 +156,12 @@ func msgCheck(w world, args []string) string {
 		v = append(v, fmt.Sprintf("%d chars > %d for invite", n, maxInviteChars))
 	}
 	for _, p := range placeholder.FindAllString(text, -1) {
+		if strings.HasSuffix(p, "(") || numList.MatchString(p) {
+			continue // a Markdown link's text, or a list of numbers
+		}
 		v = append(v, "placeholder: "+p)
 	}
-	if firm := args[1]; firm != "-" { // - is a reply in a thread that already exists
+	if firm != "-" { // - is a reply in a thread that already exists
 		s, err := loadFirmSets(w)
 		if err != nil {
 			return "error: " + err.Error()
