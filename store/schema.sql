@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   draft TEXT NOT NULL,  -- the text as first queued; an edit changes only text
   text TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'sent', 'dropped', 'failed')),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  handled_at TEXT  -- when it last left pending: approved, dropped, sent or failed
 );
 
 CREATE TABLE IF NOT EXISTS sends (

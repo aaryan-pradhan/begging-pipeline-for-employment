@@ -262,14 +262,16 @@ func ReviewByID(path string, id int) (Review, bool, error) {
 	return rs[0], true, nil
 }
 
-// SetReview sets review id's status, and its text unless text is "".
-func SetReview(path string, id int, status, text string) error {
+// SetReview sets review id's status, and its text unless text is "",
+// at time at.
+func SetReview(path string, id int, status, text, at string) error {
 	db, err := open(path)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	_, err = db.Exec("UPDATE reviews SET status = ?, text = coalesce(?, text) WHERE id = ?", status, null(text), id)
+	_, err = db.Exec(`UPDATE reviews SET status = ?1, text = coalesce(?2, text),
+		handled_at = CASE WHEN ?1 = 'pending' THEN handled_at ELSE ?3 END WHERE id = ?4`, status, null(text), at, id)
 	return err
 }
 
@@ -293,7 +295,7 @@ func LogSend(path, status string, s Send) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("UPDATE reviews SET status = ? WHERE id = ?", status, s.ReviewID); err != nil {
+	if _, err := tx.Exec("UPDATE reviews SET status = ?, handled_at = ? WHERE id = ?", status, s.At, s.ReviewID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO sends (review_id, channel, firm, text, result, sent_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -303,10 +305,9 @@ func LogSend(path, status string, s Send) error {
 	return tx.Commit()
 }
 
-// HandledReviews is every review created on day (YYYY-MM-DD) that is no
-// longer pending.
+// HandledReviews is every review last handled on day (YYYY-MM-DD).
 func HandledReviews(path, day string) ([]Review, error) {
-	return reviews(path, "WHERE status != 'pending' AND substr(created_at, 1, 10) = ?", day)
+	return reviews(path, "WHERE status != 'pending' AND substr(handled_at, 1, 10) = ?", day)
 }
 
 // Used is what day's sends (YYYY-MM-DD) took of each daily limit: new

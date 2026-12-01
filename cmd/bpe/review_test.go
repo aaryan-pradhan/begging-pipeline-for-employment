@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // draft saves text to a file of its own and returns its path.
@@ -284,4 +285,13 @@ func TestEveryReviewWriteBacksUpTheStore(t *testing.T) {
 	if dirty := git("status", "--porcelain"); dirty != "" {
 		t.Fatalf("status = %q, want bpe.db committed", dirty)
 	}
+}
+
+func TestReviewDayGoesByTheDayAReviewWasHandled(t *testing.T) {
+	w := cvWorld(t)
+	queue(t, w)
+	w.Now = func() time.Time { return time.Date(2026, 1, 16, 10, 0, 0, 0, time.UTC) }
+	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
+	want(t, w, "[2] dropped · Bo Chen · Beta · dm\n    text: "+goodDM, 0, "review", "day")
+	want(t, w, "0", 0, "review", "day", "2026-01-15")
 }

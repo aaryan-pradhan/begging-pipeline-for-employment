@@ -121,7 +121,7 @@ func review(w world, args []string) string {
 			}
 		}
 		if msg == "" {
-			if err := store.SetReview(db, r.ID, status, text); err != nil {
+			if err := store.SetReview(db, r.ID, status, text, w.Now().Format(time.DateTime)); err != nil {
 				msg = "error: " + err.Error()
 			} else if msg = "review " + i + " " + status; text != "" {
 				msg += " (edited)"
