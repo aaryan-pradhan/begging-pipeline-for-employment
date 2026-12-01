@@ -47,8 +47,6 @@ type fakeIMAP struct {
 	stall   map[int]time.Duration // how long the server waits before sending each UID
 }
 
-// newFakeIMAP starts a fake server for the example profile's three
-// addresses and points w at it.
 // fakeTLS is a TLS listener on 127.0.0.1 with a fresh self-signed
 // certificate, which w is set to trust.
 func fakeTLS(t *testing.T, w *world) net.Listener {
@@ -75,6 +73,8 @@ func fakeTLS(t *testing.T, w *world) net.Listener {
 	return ln
 }
 
+// newFakeIMAP starts a fake server for the example profile's three
+// addresses and points w at it.
 func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
 	ln := fakeTLS(t, w)
 	s := &fakeIMAP{pass: "example-app-password", boxes: map[string]*fakeBox{}}

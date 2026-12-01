@@ -82,12 +82,13 @@ func lineProblems(file, line string) []string {
 	return p
 }
 
-// guards scans the project folder dir for the mistakes a contributor keeps
-// making, one error line per hit. It scans the files git tracks and new
-// files not yet added, but never ignored ones, so profile/ is never read.
 // plugIn matches one send plug-in's line in channels.go, like
 // "email": sendEmail,; group 1 is its channel.
 var plugIn = regexp.MustCompile(`(?m)^\s*"(\w+)":\s*send\w*,`)
+
+// guards scans the project folder dir for the mistakes a contributor keeps
+// making, one error line per hit. It scans the files git tracks and new
+// files not yet added, but never ignored ones, so profile/ is never read.
 
 func guards(dir string) []string {
 	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
