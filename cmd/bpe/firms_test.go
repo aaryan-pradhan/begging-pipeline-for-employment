@@ -115,6 +115,7 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	campusApp(t, w, "Contoso", "SDE", "closed", "not shortlisted")
 	campusApp(t, w, "Fabrikam", "Analyst", "progress", "test on 3 Feb")
 	bpe(w, "add", "applications", "Tailspin", "SDE", "Pune", "https://jobs.example.com/t", "CV_Software", "closed:rejected by mail")
+	bpe(w, "add", "applications", "Wideworld", "SDE", "Pune", "https://jobs.example.com/x", "CV_Software", "closed:not shortlisted")
 	bpe(w, "add", "applications", "Wingtip", "SDE", "Pune", "https://jobs.example.com/w", "CV_Software", "submitted")
 
 	firmIs(t, w, "Quillon", "campus: campus application: QR")
@@ -123,7 +124,8 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	firmIs(t, w, "Contoso", "B: campus: not shortlisted")
 	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
 	firmIs(t, w, "Tailspin", "closed: off-campus closed:rejected by mail")
-	firmIs(t, w, "Wingtip", "C: never on campus") // an off-campus application alone isn't campus
+	firmIs(t, w, "Wideworld", "closed: off-campus closed:not shortlisted") // off campus, not shortlisted is a rejection
+	firmIs(t, w, "Wingtip", "C: never on campus")                          // an off-campus application alone isn't campus
 }
 
 func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
