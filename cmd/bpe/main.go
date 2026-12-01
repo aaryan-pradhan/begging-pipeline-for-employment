@@ -25,10 +25,11 @@ type world struct {
 	IMAP        string        // the mailbox: an IMAP server's host:port, spoken to over TLS
 	TLS         *tls.Config   // nil trusts the system's certificates
 	IMAPTimeout time.Duration // how long the mailbox may stay silent
+	SMTP        string        // the outbox: an SMTP server's host:port, spoken to over TLS
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext", IMAP: "imap.gmail.com:993", IMAPTimeout: 60 * time.Second}))
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext", IMAP: "imap.gmail.com:993", SMTP: "smtp.gmail.com:465", IMAPTimeout: 60 * time.Second}))
 }
 
 const usage = `usage:

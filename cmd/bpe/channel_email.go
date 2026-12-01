@@ -1,13 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/mail"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	mailer "github.com/aaryan-pradhan/begging-pipeline-for-employment/channel/email"
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
@@ -39,13 +43,45 @@ func sendEmail(w world, id string, dry bool) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	from := d["name"] + " <" + d["emails.offcampus"] + ">"
-	file := strings.Join(strings.Fields(d["name"]), "_") + "_CV.pdf"
+	from := mail.Address{Name: d["name"], Address: d["emails.offcampus"]}
+	if from.Address == "" {
+		return "error: details.toml has no emails.offcampus"
+	}
+	file := strings.Join(strings.Fields(from.Name), "_") + "_CV.pdf"
 	subject, body := strings.TrimSpace(subject), strings.TrimSpace(rest)
 	if dry {
-		return fmt.Sprintf("would send:\nFrom: %s\nTo: %s <%s>\nSubject: %s\nAttach: %s (%s)\n\n%s", from, to.Name, to.Address, subject, file, r.CV, body)
+		return fmt.Sprintf("would send:\nFrom: %s <%s>\nTo: %s <%s>\nSubject: %s\nAttach: %s (%s)\n\n%s",
+			from.Name, from.Address, to.Name, to.Address, subject, file, r.CV, body)
 	}
-	return "error: not yet"
+	s, err := secrets(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	pass := s["MAIL_PASSWORD_OFFCAMPUS"]
+	if pass == "" {
+		return "error: secrets.env has no MAIL_PASSWORD_OFFCAMPUS"
+	}
+	b, err := os.ReadFile(pdf)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	log := store.Send{ReviewID: r.ID, Channel: "email", Firm: r.Firm, Text: r.Text, Result: "sent", At: w.Now().Format(time.DateTime)}
+	// No retry: a send that failed may still have gone out.
+	if err := mailer.Send(w.SMTP, w.TLS, from.Address, pass, from.Address, to.Address, mailer.Message(from, *to, subject, body, file, b)); err != nil {
+		reason := err.Error()
+		if te := (*textproto.Error)(nil); errors.As(err, &te) {
+			reason = fmt.Sprintf("%d %s", te.Code, te.Msg) // the server's reply as it sent it, unquoted
+		}
+		log.Result = "failed: " + reason
+		if err := store.LogSend(db, "failed", log); err != nil {
+			return "error: " + err.Error()
+		}
+		return "error: send failed: " + reason + backup(w.Profile, "Log failed send of review "+id, "bpe.db")
+	}
+	if err := store.LogSend(db, "sent", log); err != nil {
+		return "error: sent, but not logged: " + err.Error()
+	}
+	return addApplication(w, []string{r.Firm, "Cold email", "", "mailto:" + to.Address, r.CV, "submitted", "via email; review " + id})
 }
 
 // emailRefusals is one error line per reason not to cold-email firm today,

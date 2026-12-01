@@ -1,9 +1,17 @@
 package main
 
 import (
+	"encoding/base64"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net"
+	"net/mail"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -129,4 +137,160 @@ func TestSendEmailGivesEveryRefusal(t *testing.T) {
 	want(t, w, `error: already cold-emailed Zeta Capital: mailto:ann@zeta.example.com
 error: new-firm cap reached: 0/0
 error: email cap reached: 0/0`, 1, "send", "email", "1", "--dry-run")
+}
+
+// fakeSMTP is a mail server over TLS that keeps what it was sent: the
+// AUTH PLAIN login, the envelope and the message.
+type fakeSMTP struct {
+	mu                    sync.Mutex
+	conns                 int
+	login, from, to, data string
+	refuse                string // the reply to RCPT, like "550 5.1.1 no such user"; "" accepts
+}
+
+func newFakeSMTP(t *testing.T, w *world) *fakeSMTP {
+	ln := fakeTLS(t, w)
+	s := &fakeSMTP{}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go s.serve(c)
+		}
+	}()
+	w.SMTP = ln.Addr().String()
+	return s
+}
+
+func (s *fakeSMTP) serve(c net.Conn) {
+	defer c.Close()
+	tp := textproto.NewConn(c)
+	s.mu.Lock()
+	s.conns++
+	s.mu.Unlock()
+	tp.PrintfLine("220 fake ESMTP")
+	for {
+		line, err := tp.ReadLine()
+		if err != nil {
+			return
+		}
+		verb, arg, _ := strings.Cut(line, " ")
+		s.mu.Lock()
+		switch strings.ToUpper(verb) {
+		case "EHLO":
+			tp.PrintfLine("250-fake\r\n250 AUTH PLAIN")
+		case "AUTH":
+			b, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(arg, "PLAIN "))
+			s.login = string(b)
+			tp.PrintfLine("235 ok")
+		case "MAIL":
+			s.from = arg
+			tp.PrintfLine("250 ok")
+		case "RCPT":
+			if s.refuse != "" {
+				tp.PrintfLine("%s", s.refuse)
+			} else {
+				s.to = arg
+				tp.PrintfLine("250 ok")
+			}
+		case "DATA":
+			tp.PrintfLine("354 go on")
+			b, _ := tp.ReadDotBytes()
+			s.data = string(b)
+			tp.PrintfLine("250 ok")
+		case "QUIT":
+			tp.PrintfLine("221 bye")
+			s.mu.Unlock()
+			return
+		default:
+			tp.PrintfLine("500 what")
+		}
+		s.mu.Unlock()
+	}
+}
+
+func TestSendEmailSendsLogsAndRecordsTheApplication(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	s := newFakeSMTP(t, &w)
+	want(t, w, "added: 2026-01-15 | Zeta Capital | Cold email |  | mailto:ann@zeta.example.com | CV_Quant | submitted | via email; review 1", 0, "send", "email", "1")
+	if s.login != "\x00asha.rao@example.com\x00example-app-password" || s.from != "FROM:<asha.rao@example.com>" || s.to != "TO:<ann@zeta.example.com>" {
+		t.Fatalf("login %q, from %q, to %q", s.login, s.from, s.to)
+	}
+	m, err := mail.ReadMessage(strings.NewReader(s.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Header.Get("Subject") + " | " + m.Header.Get("From") + " | " + m.Header.Get("To"); got != `Full-time quant role - Asha Rao (can start now) | "Asha Rao" <asha.rao@example.com> | "Ann Lee" <ann@zeta.example.com>` {
+		t.Fatalf("headers: %s", got)
+	}
+	_, params, _ := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	mr := multipart.NewReader(m.Body, params["boundary"])
+	text, _ := mr.NextPart()
+	if b, _ := io.ReadAll(text); strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")) != body {
+		t.Fatalf("body: %q", b)
+	}
+	pdf, _ := mr.NextPart()
+	b, _ := io.ReadAll(pdf)
+	got, _ := base64.StdEncoding.DecodeString(string(b))
+	if pdf.FileName() != "Asha_Rao_CV.pdf" || string(got) != "%PDF-1.4 fake" {
+		t.Fatalf("attachment %q: %q", pdf.FileName(), got)
+	}
+	if got := rows(t, w); got != "1 sent, 2 pending" {
+		t.Fatalf("reviews: %s", got)
+	}
+	if got := sends(t, w); len(got) != 1 || got[0] != "email | Zeta Capital | 1 | sent" {
+		t.Fatalf("sends: %q", got)
+	}
+}
+
+func TestSendEmailFailureIsLoggedOnceAndNotRetried(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	s := newFakeSMTP(t, &w)
+	s.refuse = "550 5.1.1 no such user"
+	want(t, w, "error: send failed: 550 5.1.1 no such user", 1, "send", "email", "1")
+	if got := rows(t, w); got != "1 failed, 2 pending" {
+		t.Fatalf("reviews: %s", got)
+	}
+	if got := sends(t, w); len(got) != 1 || got[0] != "email | Zeta Capital | 1 | failed: 550 5.1.1 no such user" {
+		t.Fatalf("sends: %q", got)
+	}
+	if got := query(t, w, "SELECT count(*) FROM applications"); got[0] != "0" || s.conns != 1 {
+		t.Fatalf("applications %s, connections %d", got[0], s.conns)
+	}
+}
+
+func TestSendEmailToAnUnreachableServerFails(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	ln := fakeTLS(t, &w)
+	w.SMTP = ln.Addr().String()
+	ln.Close()
+	out, code := bpe(w, "send", "email", "1")
+	if !strings.HasPrefix(out, "error: send failed: ") || code != 1 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if got := sends(t, w); len(got) != 1 || !strings.HasPrefix(got[0], "email | Zeta Capital | 1 | failed: ") {
+		t.Fatalf("sends: %q", got)
+	}
+}
+
+func TestSendEmailWithoutAPasswordSendsNothing(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	newFakeSMTP(t, &w)
+	write(t, w, "secrets.env", "MAIL_PASSWORD_CAMPUS=example-app-password\n")
+	want(t, w, "error: secrets.env has no MAIL_PASSWORD_OFFCAMPUS", 1, "send", "email", "1")
+	if got := rows(t, w); got != "1 approved, 2 pending" {
+		t.Fatalf("reviews: %s", got)
+	}
+	if got := sends(t, w); len(got) != 0 {
+		t.Fatalf("sends: %q", got)
+	}
+}
+
+func TestSendEmailNamesTheCVAfterEveryPartOfTheName(t *testing.T) {
+	out, _ := bpe(emailWorld(t, "Asha K Rao"), "send", "email", "1", "--dry-run")
+	if !strings.Contains(out, "\nAttach: Asha_K_Rao_CV.pdf (CV_Quant)\n") {
+		t.Fatalf("got %q", out)
+	}
 }
