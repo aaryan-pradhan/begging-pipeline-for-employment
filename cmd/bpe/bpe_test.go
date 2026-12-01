@@ -530,3 +530,10 @@ func TestCheckSparesPDFCrossReferenceLines(t *testing.T) {
 		t.Errorf("flagged an xref line: %q", out)
 	}
 }
+
+func TestCheckSparesSSHGitRemotes(t *testing.T) {
+	w := gitTree(t, map[string]string{"README.md": "git clone git" + "@github.com:someone/bpe.git\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "real email address") {
+		t.Errorf("flagged a git remote: %q", out)
+	}
+}

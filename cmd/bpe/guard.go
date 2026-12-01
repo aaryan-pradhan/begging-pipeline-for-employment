@@ -18,8 +18,9 @@ import (
 // [/] keep this line from matching itself.
 var homePath = regexp.MustCompile(`/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[E]\b|\$\{HOME\}|(^|[^\w.])~[/]`)
 
-// email captures an address's domain.
-var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})`)
+// email captures an address's domain, and a ':' right after it, which
+// makes it an SSH git remote (git@github.com:owner/repo), not an address.
+var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(:?)`)
 
 // phone is a mobile or landline number: ten digits, optionally after a
 // country code, run together (an Indian mobile, starting 6-9) or split 5-5
@@ -56,7 +57,7 @@ func lineProblems(file, line string) []string {
 		return p
 	}
 	for _, m := range email.FindAllStringSubmatch(line, -1) {
-		if !fakeDomain(m[1]) {
+		if m[2] == "" && !fakeDomain(m[1]) {
 			p = append(p, "real email address")
 			break
 		}
