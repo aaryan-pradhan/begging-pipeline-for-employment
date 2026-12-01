@@ -49,12 +49,18 @@ func run(args []string, out io.Writer, w world) int {
 		msg = get(w.Profile, args[1])
 	case len(args) == 4 && args[0] == "answer" && args[1] == "add":
 		msg = addAnswer(w.Profile, args[2], args[3])
+		subject, changed = "Save answer: "+args[2], []string{"answers.md"}
 	case len(args) >= 2 && args[0] == "answer-map":
 		msg = answerMap(w.Profile, args[1:])
 	case len(args) == 2 && args[0] == "answer" && args[1] != "add":
 		msg = answer(w.Profile, args[1])
 	case len(args) == 1 && args[0] == "setup":
 		msg = setup(w)
+		subject = "Extract CV text"
+		for _, pdf := range cvs(w.Profile) {
+			rel, _ := filepath.Rel(w.Profile, textOf(pdf))
+			changed = append(changed, rel)
+		}
 	case len(args) == 1 && args[0] == "check":
 		msg = check(w)
 	default:
@@ -126,11 +132,15 @@ func backup(profile, subject string, files []string) {
 	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil || len(files) == 0 {
 		return
 	}
-	git := func(args ...string) error {
-		return exec.Command("git", append([]string{"-C", profile}, args...)...).Run()
+	git := func(args ...string) ([]byte, error) {
+		return exec.Command("git", append([]string{"-C", profile}, args...)...).Output()
 	}
-	if git(append([]string{"add", "--"}, files...)...) != nil || git(append([]string{"diff", "--cached", "--quiet", "--"}, files...)...) == nil {
+	for _, f := range files {
+		git("add", "-A", "--", f) // fails only for a file that is neither on disk nor tracked: nothing to commit
+	}
+	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, files...)...)
+	if err != nil || len(staged) == 0 {
 		return
 	}
-	git(append([]string{"commit", "-q", "-m", subject, "--"}, files...)...)
+	git(append([]string{"commit", "-q", "-m", subject, "--"}, strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")...)...)
 }

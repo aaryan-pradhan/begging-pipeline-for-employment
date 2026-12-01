@@ -670,3 +670,27 @@ func TestAWriteCommitsOnlyTheFilesItChanged(t *testing.T) {
 		t.Fatalf("status = %q, want stories.md left uncommitted", dirty)
 	}
 }
+
+func TestAnswerAddAndSetupCommitWhatTheyWrote(t *testing.T) {
+	w, git := profileRepo(t)
+	for _, c := range []struct {
+		args        []string
+		files, subj string
+	}{
+		{[]string{"answer", "add", "Notice period", "Two weeks"}, "answers.md", "Save answer: Notice period"},
+		{[]string{"setup"}, "cv/CV_Quant.txt\ncv/CV_Software.txt", "Extract CV text"},
+	} {
+		if out, code := bpe(w, c.args...); code != 0 {
+			t.Fatalf("%v: got %q (exit %d)", c.args, out, code)
+		}
+		if files := git("show", "--name-only", "--format=", "HEAD"); files != c.files {
+			t.Fatalf("%v: last commit has %q, want %q", c.args, files, c.files)
+		}
+		if msg := git("log", "-1", "--format=%B"); msg != c.subj {
+			t.Fatalf("%v: message = %q, want %q", c.args, msg, c.subj)
+		}
+	}
+	if out, _ := bpe(w, "setup"); git("rev-list", "--count", "HEAD") != "3" {
+		t.Fatalf("an unchanged setup (%q) committed again", out)
+	}
+}
