@@ -442,3 +442,20 @@ func TestCheckTakesALookalikeFakeDomainAsReal(t *testing.T) {
 		t.Errorf("got %q, want notes.md:1 flagged", out)
 	}
 }
+
+func TestCheckFailsOnAPhoneNumber(t *testing.T) {
+	phones := []string{"call +91 98765 " + "43210", "mobile: 98765" + "43210", "US (555) 123-" + "4567", "+1 555-123-" + "4567"}
+	w := gitTree(t, map[string]string{
+		"notes.md":                     strings.Join(phones, "\n") + "\ndated 2026-12-01, order 1234567890123, v1.64.0, 12:30\n",
+		"example-profile/details.toml": "phone = \"+91 98765 " + "43210\"\n",
+	})
+	out, code := bpe(w, "check")
+	for i := range phones {
+		if want := fmt.Sprintf("error: notes.md:%d: phone number\n", i+1); !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "notes.md:5:") || strings.Contains(out, "details.toml") {
+		t.Errorf("flagged a non-phone or the example profile: %q", out)
+	}
+}

@@ -17,6 +17,11 @@ var homePath = regexp.MustCompile(`/(Users|home)/[\w.-]+/|os\.UserHomeDir|\$HOM[
 // email captures an address's domain.
 var email = regexp.MustCompile(`[\w.%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})`)
 
+// phone is a mobile or landline number: ten digits, optionally after a
+// country code, run together or split 5-5 or 3-3-4.
+// ponytail: those three shapes only; add a shape when a real number slips by.
+var phone = regexp.MustCompile(`(^|[^\w+])(\+\d{1,3}[ -]?)?(\d{10}|\d{5}[ -]\d{5}|\(?\d{3}\)?[ -]?\d{3}[ -]\d{4})($|\W)`)
+
 // fakeDomains are the domains a sample address may use: the reserved
 // example domains and test TLDs. A subdomain of one is fake too. Add a
 // domain here to allow it everywhere.
@@ -50,6 +55,9 @@ func lineProblems(file, line string) []string {
 			p = append(p, "real email address")
 			break
 		}
+	}
+	if phone.MatchString(line) {
+		p = append(p, "phone number")
 	}
 	return p
 }
