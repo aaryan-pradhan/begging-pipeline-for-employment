@@ -127,7 +127,7 @@ Where this differs from the port (apply's `.claude/skills/`), following the tick
 Open questions (from the code review: inputs the Examples table doesn't cover):
 - `review approve 1 9` prints `review 1 approved` then `error: no review 9` and exits 0, because `run` fails only when the first line is an error. Should a mixed batch exit 1?
 - `caps` counts new firms ignoring case only (row 30), while the send refusal treats firms.md aliases as one firm. A firm reached under an alias counts as new in `caps` but as already reached when sending. Should `caps` match aliases too?
-- `review edit <id> <empty file>` keeps the old text and prints `review N pending (edited)`, unless the message checks reject an empty draft. Should an empty edit be refused?
+- `review edit <id> <empty file>` skips the message checks, keeps the old text and prints `review N pending`. Should an empty edit be refused?
 - `review day <not-a-date>` prints `0` instead of an error.
 - If an email goes out but adding its application then fails (a database error), the output starts with `error:` and the send row is not backed up. This can't be reached through `run` with the fake world. Should a sent mail always report success and back up, whatever happens to the application row?
 
