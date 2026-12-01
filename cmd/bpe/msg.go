@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -29,11 +30,30 @@ var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", 
 // TODO, TBD, XXX or lorem.
 var placeholder = regexp.MustCompile(`<[^<>\n]{1,40}>|\[[^\[\]\n]{1,40}\]|\{[^{}\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
 
+// claim matches a number. Only one with a "." "," or "%" is checked against
+// the CV.
+// ponytail: plain integers ("Rank 24") and named facts go unchecked; match them against the CV once a wrong one reaches review.
+var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
+
+// cvFacts is the extracted text of CV variant cv (a PDF's name in
+// profile/cv/ without .pdf), or of every variant when cv is "".
+func cvFacts(profile, cv string) string {
+	var b strings.Builder
+	for _, pdf := range cvs(profile) {
+		if cv == "" || strings.TrimSuffix(filepath.Base(pdf), filepath.Ext(pdf)) == cv {
+			t, _ := os.ReadFile(textOf(pdf))
+			b.Write(t)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
 // msgCheck checks a draft before it is queued for review:
 // bpe msg check <channel> <firm|-> <file> [CV]. It prints one line per
 // violation, or "ok".
 func msgCheck(w world, args []string) string {
-	channel := args[0]
+	channel, cv := args[0], strings.Join(args[3:], "")
 	b, err := os.ReadFile(args[2])
 	if err != nil {
 		return "error: " + err.Error()
@@ -53,6 +73,15 @@ func msgCheck(w world, args []string) string {
 	for _, f := range flattery {
 		if strings.Contains(lower, f) {
 			v = append(v, fmt.Sprintf("flattery: %q", f))
+		}
+	}
+	facts, on := cvFacts(w.Profile, cv), cv
+	if cv == "" {
+		on = "any CV"
+	}
+	for _, n := range claim.FindAllString(body, -1) {
+		if strings.ContainsAny(n, ".,%") && !strings.Contains(facts, n) {
+			v = append(v, "claim not in "+on+": "+n)
 		}
 	}
 	if n := len(strings.Fields(body)); maxWords[channel] > 0 && n > maxWords[channel] {

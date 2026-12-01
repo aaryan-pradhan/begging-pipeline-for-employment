@@ -122,3 +122,19 @@ func TestPlaceholdersAreFlagged(t *testing.T) {
 		t.Errorf("brackets around 41 chars: got %q (exit %d), want ok", out, code)
 	}
 }
+
+func TestAMessageWithAClaimNotOnTheCVIsBlocked(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "12.4%", "15.2%", 1), "claim not in CV_Quant: 15.2%", "CV_Quant")
+	// a fact on another variant is not on the one attached
+	wantViolation(t, w, "email", "-", strings.Replace(goodEmail, "3.4 Sharpe.", "3.4 Sharpe, and 99.58% accuracy.", 1), "claim not in CV_Quant: 99.58%", "CV_Quant")
+	wantViolation(t, w, "dm", "-", goodDM+" I manage 2,000 users.", "claim not in any CV: 2,000")
+	for _, ok := range []string{
+		goodDM + " My classifier hit 99.58% accuracy.", // without a CV, any variant's facts count
+		goodDM + " I ranked 24 of 300.",                // plain integers are not checked
+	} {
+		if out, code := checkDraft(t, w, "dm", "-", ok); out != "ok\n" || code != 0 {
+			t.Errorf("%q: got %q (exit %d), want ok", ok, out, code)
+		}
+	}
+}
