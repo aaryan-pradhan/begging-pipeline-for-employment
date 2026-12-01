@@ -449,3 +449,22 @@ func TestCheckFailsOnAPhoneNumber(t *testing.T) {
 		t.Errorf("flagged a non-phone or the example profile: %q", out)
 	}
 }
+
+func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"store/store.go": "package store\n\nimport (\n\t\"database/sql\"\n\n\t_ \"modernc.org/sqlite\"\n)\n\nfunc Add(db *sql.DB) { db.Exec(\"INSERT\") }\n",
+		"app/imports.go": "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"app/driver.go":  "package app\n\nimport _ \"modernc.org/sqlite\"\n",
+		"app/runs.go":    "package app\n\nfunc F(db interface{ QueryRow(string) any }) {\n\tdb.QueryRow(\"SELECT 1\")\n}\n",
+		"app/clean.go":   "package app\n\nimport \"os/exec\"\n\nfunc G() { exec.Command(\"ls\").Run() }\n",
+	})
+	out, code := bpe(w, "check")
+	for _, want := range []string{"app/imports.go:3", "app/driver.go:3", "app/runs.go:4"} {
+		if want = "error: " + want + ": SQL outside the store\n"; !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "store.go") || strings.Contains(out, "clean.go") {
+		t.Errorf("flagged the store or a clean file: %q", out)
+	}
+}

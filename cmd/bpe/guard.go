@@ -2,8 +2,12 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -83,6 +87,48 @@ func guards(dir string) []string {
 				fails = append(fails, fmt.Sprintf("error: %s:%d: %s", f, i+1, p))
 			}
 		}
+		if strings.HasSuffix(f, ".go") && path.Dir(f) != storeDir {
+			for _, n := range sqlLines(b) {
+				fails = append(fails, fmt.Sprintf("error: %s:%d: SQL outside the store", f, n))
+			}
+		}
 	}
 	return fails
+}
+
+// storeDir is the one package that may import the SQL driver or run SQL.
+const storeDir = "store"
+
+// sqlCalls are the database/sql methods that run SQL.
+var sqlCalls = map[string]bool{
+	"Exec": true, "ExecContext": true, "Query": true, "QueryContext": true,
+	"QueryRow": true, "QueryRowContext": true, "Prepare": true, "PrepareContext": true,
+}
+
+// sqlLines is the line of each import of database/sql or the SQLite driver
+// in one Go file, and of each call that runs SQL.
+func sqlLines(src []byte) []int {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, 0)
+	if err != nil {
+		return nil // gofmt reports the syntax error
+	}
+	var lines []int
+	for _, im := range f.Imports {
+		p := strings.Trim(im.Path.Value, `"`)
+		for _, sql := range []string{"database/sql", "modernc.org/sqlite"} {
+			if p == sql || strings.HasPrefix(p, sql+"/") {
+				lines = append(lines, fset.Position(im.Pos()).Line)
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if s, ok := c.Fun.(*ast.SelectorExpr); ok && sqlCalls[s.Sel.Name] {
+				lines = append(lines, fset.Position(c.Pos()).Line)
+			}
+		}
+		return true
+	})
+	return lines
 }
