@@ -1,0 +1,70 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// goodEmail is a fake cold email whose numbers are all on CV_Quant.
+const goodEmail = `Subject: Full-time quant role - Asha Rao (can start now)
+
+Hi Ann,
+
+I build trading research tools. My backtest of a momentum strategy on Asian venues returned 12.4% a year at a 3.4 Sharpe.
+
+Are you hiring a junior quant researcher this year? My CV is attached.
+
+Asha`
+
+const goodDM = "Hi Ann, I saw your post on the vol desk. Are you hiring this year? Happy to share my CV."
+
+// cvWorld is firmsWorld plus two fake CV variants, each a PDF with its
+// extracted text beside it.
+func cvWorld(t *testing.T) world {
+	w := firmsWorld(t)
+	if err := os.Mkdir(filepath.Join(w.Profile, "cv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"CV_Quant": "Asha Rao\nMomentum backtest: 12.4% a year, 3.4 Sharpe\n",
+		"CV_Data":  "Asha Rao\nImage classifier: 99.58% accuracy\n",
+	} {
+		write(t, w, "cv/"+name+".pdf", "%PDF-1.4 fake")
+		write(t, w, "cv/"+name+".txt", text)
+	}
+	return w
+}
+
+// checkDraft saves draft to a file and runs bpe msg check <channel> <firm> <file> [cv].
+func checkDraft(t *testing.T, w world, channel, firm, draft string, cv ...string) (string, int) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "draft.txt")
+	if err := os.WriteFile(path, []byte(draft), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return bpe(w, append([]string{"msg", "check", channel, firm, path}, cv...)...)
+}
+
+func TestACleanDraftPrintsOk(t *testing.T) {
+	w := cvWorld(t)
+	for _, c := range []struct{ channel, draft, cv string }{{"email", goodEmail, "CV_Quant"}, {"dm", goodDM, ""}} {
+		cv := []string{}
+		if c.cv != "" {
+			cv = append(cv, c.cv)
+		}
+		if out, code := checkDraft(t, w, c.channel, "Acme", c.draft, cv...); out != "ok\n" || code != 0 {
+			t.Errorf("%s: got %q (exit %d), want \"ok\" (exit 0)", c.channel, out, code)
+		}
+	}
+}
+
+// wantViolation runs the check and wants exit 1 with want among its lines.
+func wantViolation(t *testing.T, w world, channel, firm, draft, want string, cv ...string) {
+	t.Helper()
+	out, code := checkDraft(t, w, channel, firm, draft, cv...)
+	if code != 1 || !strings.Contains("\n"+out, "\n"+want+"\n") {
+		t.Errorf("got %q (exit %d), want a line %q (exit 1)", out, code, want)
+	}
+}
