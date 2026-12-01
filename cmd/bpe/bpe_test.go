@@ -935,3 +935,19 @@ func TestTheStudentsHooksStillReadGlobs(t *testing.T) {
 		t.Fatalf("got %q, want the hook to refuse the commit", out)
 	}
 }
+
+func TestARejectedPushSaysWhy(t *testing.T) {
+	w, git := profileRepo(t)
+	remote := filepath.Join(t.TempDir(), "profile.git")
+	gitIn(t, filepath.Dir(remote), "init", "-q", "--bare", remote)
+	git("remote", "add", "origin", remote)
+	git("push", "-q", "-u", "origin", "HEAD")
+	other := filepath.Join(t.TempDir(), "laptop") // the same profile, pushed from another machine
+	gitIn(t, filepath.Dir(other), "clone", "-q", remote, other)
+	gitIn(t, other, "-c", "user.name=Asha Rao", "-c", "user.email=asha@example.com", "commit", "-q", "--allow-empty", "-m", "From the laptop")
+	gitIn(t, other, "push", "-q")
+	out, _ := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if !strings.Contains(out, "\nwarning: profile/ committed but not pushed: ! [rejected]") {
+		t.Fatalf("got %q, want the push's rejection in the warning", out)
+	}
+}

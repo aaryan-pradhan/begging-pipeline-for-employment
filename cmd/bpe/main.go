@@ -168,12 +168,20 @@ func backup(profile, subject string, names ...string) string {
 		cmd.Env = env
 		return cmd.Output()
 	}
-	why := func(err error) string { // git's first line of complaint
+	why := func(err error) string { // git's complaint: its first error line, else its first line
 		var e *exec.ExitError
-		if errors.As(err, &e) {
-			if line, _, _ := strings.Cut(strings.TrimSpace(string(e.Stderr)), "\n"); line != "" {
-				return line
+		if !errors.As(err, &e) {
+			return err.Error()
+		}
+		lines := strings.Split(strings.TrimSpace(string(e.Stderr)), "\n")
+		for _, line := range lines {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "fatal:") ||
+				strings.HasPrefix(line, "! ") { // a push's rejection comes after a "To <remote>" line
+				return strings.Join(strings.Fields(line), " ")
 			}
+		}
+		if lines[0] != "" {
+			return lines[0]
 		}
 		return err.Error()
 	}
