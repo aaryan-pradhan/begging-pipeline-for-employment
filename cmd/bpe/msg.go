@@ -52,10 +52,10 @@ var flatteryRes = func() []*regexp.Regexp {
 }()
 
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
-// TODO, TBD, XXX or lorem. Brackets around a quote are JSON, like a form's
-// one-line answers; <…> with an @ or / is an address; […] keeps a "(" after
+// TODO, TBD, XXX or lorem in any case. Brackets around a quote are JSON,
+// like a form's one-line answers; <…> with an @ or :// is an address; […] keeps a "(" after
 // it, so a Markdown link's text can be told apart.
-var placeholder = regexp.MustCompile(`<[^<>@/\n]{1,40}>|\[[^\[\]"\n]{1,40}\]\(?|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
+var placeholder = regexp.MustCompile(`<[^<>@\n]{1,40}>|\[[^\[\]"\n]{1,40}\]\(?|\{[^{}"\n]{0,40}\}|(?i:\b(?:todo|tbd|xxx|lorem)\b)`)
 
 // numList matches a JSON list of numbers, like a form's "[1, 2]".
 var numList = regexp.MustCompile(`^\[[\s.,]*\d[\d\s.,]*\]$`)
@@ -167,8 +167,8 @@ func msgCheck(w world, args []string) string {
 		v = append(v, fmt.Sprintf("%d chars > %d for invite", n, maxInviteChars))
 	}
 	for _, p := range placeholder.FindAllString(text, -1) {
-		if strings.HasSuffix(p, "(") || numList.MatchString(p) {
-			continue // a Markdown link's text, or a list of numbers
+		if strings.HasSuffix(p, "(") || numList.MatchString(p) || strings.Contains(p, "://") {
+			continue // a Markdown link's text, a list of numbers, or a URL
 		}
 		v = append(v, "placeholder: "+p)
 	}
@@ -185,5 +185,11 @@ func msgCheck(w world, args []string) string {
 	if len(v) == 0 {
 		return "ok"
 	}
-	return strings.Join(v, "\n")
+	var lines []string // each problem once, though the draft repeats it
+	for _, l := range v {
+		if !slices.Contains(lines, l) {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "\n")
 }

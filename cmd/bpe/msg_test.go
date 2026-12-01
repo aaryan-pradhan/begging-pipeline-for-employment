@@ -271,3 +271,12 @@ func TestAMarkedUpSubjectLineIsTheSubject(t *testing.T) {
 	w := cvWorld(t)
 	wantOK(t, w, "email", "Acme", strings.Replace(goodEmail, "Subject:", "**Subject:**", 1), "CV_Quant")
 }
+
+func TestSlashPlaceholdersLowercaseTodoAndRepeatsAreCaught(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "dm", "Acme", goodDM+" I like <role/team>.", "placeholder: <role/team>")
+	wantOK(t, w, "dm", "Acme", goodDM+" See <https://example.com/asha>.")
+	wantViolation(t, w, "dm", "Acme", goodDM+" todo: add a fact.", "placeholder: todo")
+	out, code := checkDraft(t, w, "dm", "Acme", goodDM+" 2.5% then 2.5% again.")
+	wantError(t, out, code, "claim not in any CV: 2.5%")
+}
