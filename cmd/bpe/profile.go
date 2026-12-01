@@ -387,5 +387,10 @@ func setupProblems(w world) []string {
 	}
 	s, err := secrets(w.Profile)
 	missingOrEmpty("secrets.env", s, err, secretKeys)
+	if len(p) == 0 { // the files are all there, so the firm verbs' own complaints are the news
+		if _, err := loadFirmSets(w); err != nil {
+			p = append(p, "error: "+err.Error())
+		}
+	}
 	return p
 }
