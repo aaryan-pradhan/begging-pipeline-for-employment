@@ -397,14 +397,18 @@ func gitTree(t *testing.T, files map[string]string) world {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", ".")
 	return w
+}
+
+// gitIn runs git in dir and returns what it printed, failing the test if git fails.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // The guard samples below are split across string concatenations so this
@@ -635,14 +639,7 @@ func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
 // repository with everything committed, and git runs git there.
 func profileRepo(t *testing.T) (world, func(args ...string) string) {
 	w := exampleWorld(t)
-	git := func(args ...string) string {
-		cmd := exec.Command("git", append([]string{"-C", w.Profile}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := func(args ...string) string { return gitIn(t, w.Profile, args...) }
 	git("init", "-q")
 	git("config", "user.name", "Asha Rao")
 	git("config", "user.email", "asha@example.com")
@@ -674,8 +671,8 @@ func TestAWriteCommitsOnlyTheFilesItChanged(t *testing.T) {
 func TestAnswerAddAndSetupCommitWhatTheyWrote(t *testing.T) {
 	w, git := profileRepo(t)
 	for _, c := range []struct {
-		args        []string
-		files, subj string
+		args           []string
+		files, subject string
 	}{
 		{[]string{"answer", "add", "Notice period", "Two weeks"}, "answers.md", "Save answer: Notice period"},
 		{[]string{"setup"}, "cv/CV_Quant.txt\ncv/CV_Software.txt", "Extract CV text"},
@@ -686,8 +683,8 @@ func TestAnswerAddAndSetupCommitWhatTheyWrote(t *testing.T) {
 		if files := git("show", "--name-only", "--format=", "HEAD"); files != c.files {
 			t.Fatalf("%v: last commit has %q, want %q", c.args, files, c.files)
 		}
-		if msg := git("log", "-1", "--format=%B"); msg != c.subj {
-			t.Fatalf("%v: message = %q, want %q", c.args, msg, c.subj)
+		if msg := git("log", "-1", "--format=%B"); msg != c.subject {
+			t.Fatalf("%v: message = %q, want %q", c.args, msg, c.subject)
 		}
 	}
 	if out, _ := bpe(w, "setup"); git("rev-list", "--count", "HEAD") != "3" {
@@ -711,9 +708,7 @@ func TestALongCommitSubjectIsCutTo50Characters(t *testing.T) {
 func TestAWritePushesToTheProfileRemote(t *testing.T) {
 	w, git := profileRepo(t)
 	remote := filepath.Join(t.TempDir(), "profile.git")
-	if out, err := exec.Command("git", "init", "-q", "--bare", remote).CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	gitIn(t, t.TempDir(), "init", "-q", "--bare", remote)
 	git("remote", "add", "origin", remote) // no upstream set: bpe's first push sets it
 	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
 		t.Fatalf("got %q (exit %d)", out, code)
@@ -751,16 +746,14 @@ func TestAFailedPushOrCommitWarnsButTheWriteStands(t *testing.T) {
 func TestWithoutAProfileRepoNothingIsCommittedOrSaid(t *testing.T) {
 	w := exampleWorld(t)
 	project := filepath.Dir(w.Profile) // the project folder is a repository, but profile/ is not its own
-	if out, err := exec.Command("git", "-C", project, "init", "-q").CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v %s", err, out)
-	}
+	gitIn(t, project, "init", "-q")
 	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
 		t.Fatalf("got %q (exit %d), want only the answer line (exit 0)", out, code)
 	}
-	if out, err := exec.Command("git", "-C", project, "rev-list", "--all").CombinedOutput(); err != nil || len(out) != 0 {
-		t.Fatalf("project repository has commits %q (%v), want none", out, err)
+	if out := gitIn(t, project, "rev-list", "--all"); out != "" {
+		t.Fatalf("project repository has commits %q, want none", out)
 	}
-	if out, _ := exec.Command("git", "-C", project, "diff", "--cached", "--name-only").CombinedOutput(); len(out) != 0 {
+	if out := gitIn(t, project, "diff", "--cached", "--name-only"); out != "" {
 		t.Fatalf("project repository has staged %q, want nothing", out)
 	}
 }
