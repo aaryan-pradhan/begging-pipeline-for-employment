@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -256,4 +257,31 @@ func TestReviewDayWithNoneThatDayPrintsZero(t *testing.T) {
 	queue(t, w)
 	want(t, w, "review 2 dropped", 0, "review", "drop", "2")
 	want(t, w, "0", 0, "review", "day", "2026-01-14")
+}
+
+func TestEveryReviewWriteBacksUpTheStore(t *testing.T) {
+	w, git := profileRepo(t)
+	bpe(w, "setup")
+	start, _ := strconv.Atoi(git("rev-list", "--count", "HEAD"))
+	dm := draft(t, goodDM)
+	for i, args := range [][]string{
+		{"review", "add", "dm", "Beta", "Bo Chen", "-", "x", dm},
+		{"review", "add", "dm", "Gamma", "Cy Diaz", "-", "x", dm},
+		{"review", "add", "dm", "Delta", "Di Eng", "-", "x", dm},
+		{"review", "edit", "1", draft(t, "Hi Bo, is your desk hiring a junior?")},
+		{"review", "approve", "1", "2"},
+		{"review", "drop", "3"},
+		{"review", "sent", "1"},
+		{"review", "failed", "2", "no reply box"},
+	} {
+		if out, code := bpe(w, args...); code != 0 || strings.Contains(out, "warning") {
+			t.Fatalf("%q: got %q (exit %d)", args, out, code)
+		}
+		if n := git("rev-list", "--count", "HEAD"); n != strconv.Itoa(start+i+1) {
+			t.Fatalf("after %q: commits = %s, want %d", args, n, start+i+1)
+		}
+	}
+	if dirty := git("status", "--porcelain"); dirty != "" {
+		t.Fatalf("status = %q, want bpe.db committed", dirty)
+	}
 }
