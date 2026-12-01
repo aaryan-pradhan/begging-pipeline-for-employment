@@ -272,11 +272,35 @@ func TestAMarkedUpSubjectLineIsTheSubject(t *testing.T) {
 	wantOK(t, w, "email", "Acme", strings.Replace(goodEmail, "Subject:", "**Subject:**", 1), "CV_Quant")
 }
 
-func TestSlashPlaceholdersLowercaseTodoAndRepeatsAreCaught(t *testing.T) {
+func TestSlashPlaceholdersAndRepeatsAreCaught(t *testing.T) {
 	w := cvWorld(t)
 	wantViolation(t, w, "dm", "Acme", goodDM+" I like <role/team>.", "placeholder: <role/team>")
 	wantOK(t, w, "dm", "Acme", goodDM+" See <https://example.com/asha>.")
-	wantViolation(t, w, "dm", "Acme", goodDM+" todo: add a fact.", "placeholder: todo")
+	wantOK(t, w, "dm", "Acme", goodDM+" I built a todo app.") // prose, not a TODO
 	out, code := checkDraft(t, w, "dm", "Acme", goodDM+" 2.5% then 2.5% again.")
 	wantError(t, out, code, "claim not in any CV: 2.5%")
+}
+
+func TestFormKeysAreTheFirmsWords(t *testing.T) {
+	w := cvWorld(t)
+	wantOK(t, w, "form", "Acme", `{"Are you passionate about markets?": "Yes.", "Portfolio [optional]": "", "CGPA (out of 10.0)": "9"}`)
+	wantViolation(t, w, "form", "Acme", `{"Why us": "I am passionate."}`, `flattery: "passionate"`)
+}
+
+func TestAnEmptyCVNameIsAnError(t *testing.T) {
+	w := cvWorld(t)
+	out, code := checkDraft(t, w, "dm", "Acme", goodDM, " ")
+	wantError(t, out, code, "error: name a CV, or leave it out")
+}
+
+func TestAnInMailSubjectIsTheSubject(t *testing.T) {
+	w := cvWorld(t)
+	wantOK(t, w, "inmail", "Acme", "Subject: Quant role\n\n"+goodDM)
+}
+
+func TestNumberedLabelsAndSpacedPhrasesAreCaught(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "dm", "Acme", "1. Hook: hi\n"+goodDM, "label: Hook:")
+	wantViolation(t, w, "dm", "Acme", goodDM+"\nSign off: Asha", "label: Sign off:")
+	wantViolation(t, w, "dm", "Acme", goodDM+" I hope\nyou are well.", `flattery: "hope you"`)
 }

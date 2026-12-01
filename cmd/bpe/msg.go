@@ -26,9 +26,13 @@ var channels = []string{"email", "dm", "inmail", "invite", "reply", "form", "cam
 // "Hook:", "Option 2:" or "**Body:**", left in by mistake; group 1 is the
 // label without its markup. Only markup or a number may come before the
 // colon, so "Ask me after 5:30" is a sentence.
-var label = regexp.MustCompile(`(?im)^\W*((?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign-?off|option|version|fact|bullet|subject)\b[ \t\d]*?)[*_ \t]*:`)
+var label = regexp.MustCompile(`(?im)^\W*(?:\d+[.)]\W*)?((?:blurb|body|opener|hook|ask|draft|message|note|intro|cta|closing|sign[- ]?off|option|version|fact|bullet|subject)\b[ \t\d]*?)[*_ \t]*:`)
 
-// subject matches an email's first line when it is the subject, markup and all.
+// formKey matches a form's JSON key and its colon: the firm's words, not
+// the student's, so only the answers are checked.
+var formKey = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"\s*:`)
+
+// subject matches an email's or an InMail's first line when it is the subject, markup and all.
 var subject = regexp.MustCompile(`(?i)^\W*subject\b[*_ \t]*:`)
 
 // flattery is phrases that read as flattery, filler or AI-written, matched
@@ -44,7 +48,7 @@ var flatteryRes = func() []*regexp.Regexp {
 	for _, f := range flattery {
 		re := regexp.QuoteMeta(f)
 		if f != "—" {
-			re = `\b` + re + `\b`
+			re = `\b` + strings.ReplaceAll(re, " ", `\s+`) + `\b` // across a line break too
 		}
 		res = append(res, regexp.MustCompile(re))
 	}
@@ -52,10 +56,10 @@ var flatteryRes = func() []*regexp.Regexp {
 }()
 
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
-// TODO, TBD, XXX or lorem in any case. Brackets around a quote are JSON,
+// TODO, TBD, XXX or lorem (any case; "todo app" is prose). Brackets around a quote are JSON,
 // like a form's one-line answers; <…> with an @ or :// is an address; […] keeps a "(" after
 // it, so a Markdown link's text can be told apart.
-var placeholder = regexp.MustCompile(`<[^<>@\n]{1,40}>|\[[^\[\]"\n]{1,40}\]\(?|\{[^{}"\n]{0,40}\}|(?i:\b(?:todo|tbd|xxx|lorem)\b)`)
+var placeholder = regexp.MustCompile(`<[^<>@\n]{1,40}>|\[[^\[\]"\n]{1,40}\]\(?|\{[^{}"\n]{0,40}\}|\b(?:TODO|TBD|XXX|(?i:lorem))\b`)
 
 // numList matches a JSON list of numbers, like a form's "[1, 2]".
 var numList = regexp.MustCompile(`^\[[\s.,]*\d[\d\s.,]*\]$`)
@@ -95,7 +99,9 @@ func cvFacts(profile, cv string) (string, bool, error) {
 func msgCheck(w world, args []string) string {
 	channel, cv := args[0], ""
 	if len(args) > 3 {
-		cv = args[3]
+		if cv = args[3]; strings.TrimSpace(cv) == "" { // an unset variable would check claims against every CV
+			return "error: name a CV, or leave it out"
+		}
 	}
 	if !slices.Contains(channels, channel) { // a typo would skip the channel's rules
 		return "error: no channel " + channel + "; want " + strings.Join(channels[:len(channels)-1], ", ") + " or " + channels[len(channels)-1]
@@ -112,8 +118,11 @@ func msgCheck(w world, args []string) string {
 		return "error: " + err.Error()
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
+	if channel == "form" {
+		text = formKey.ReplaceAllString(text, `"":`) // still JSON, so braces around an answer are no placeholder
+	}
 	body := text
-	if channel == "email" && subject.MatchString(text) {
+	if (channel == "email" || channel == "inmail") && subject.MatchString(text) {
 		_, body, _ = strings.Cut(text, "\n")
 	}
 	var v []string
@@ -147,7 +156,7 @@ func msgCheck(w world, args []string) string {
 	case cv != "" && !found:
 		v = append(v, "no CV file profile/cv/"+cv+".pdf")
 	case !found:
-		v = append(v, "no CV PDFs in profile/cv/")
+		v = append(v, strings.TrimPrefix(noCVs, "error: "))
 	default:
 		on := cv
 		if cv == "" {
