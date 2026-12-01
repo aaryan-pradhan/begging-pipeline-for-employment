@@ -19,3 +19,32 @@ Port from: the old `msg_check.py` and the BANNED list in `review.py`. Do not por
 - [ ] Tests cover every rule, including: "a message with a claim not on the CV is blocked", a college-channel message to a campus firm allowed, and a reply to a closed firm flagged.
 
 ## Comments
+
+### 2026-12-01: in progress (stopped at a usage limit)
+
+Built on branch `07-message-checks`: `bpe msg check` with every rule tested through `run`. Review rounds 1 and 2 have run; round-1 findings are fixed.
+
+Differences from the port source:
+- "INMO" was dropped from the flattery list. It was a fact about the author, not a phrase.
+- The college channel is named `campus`, matching the store's campus channel.
+- With no CV named, the claim line reads `claim not in any CV: n`.
+- Unknown channels and empty firm names are errors.
+- "no CV file" applies to every channel, not just email.
+- Claims are checked in the Subject line too.
+- A claim must equal one of the CV's own whole numbers.
+- Flattery matches whole words. The em dash matches anywhere.
+
+Skipped findings:
+- Dates and versions count as claims, because the ticket says "any number containing . , or %".
+- The `.pdf`/case CV-name nit.
+
+Round-2 findings still to fix (test-first):
+- `-` as firm skips the gate on every channel. Allow it only for `reply`.
+- An empty draft, or a Subject line alone, passes. Flag it.
+- With no CV named, one variant missing its .txt fails drafts that have no claims.
+- The label tail `[^:\n]{0,10}:` flags "Ask me after 5:30". Allow only markup before the colon.
+- Placeholders flag `<a@example.com>` and `[text](url)`.
+- `**Subject:**` is not stripped as the subject.
+- Standards: add a `wantOK` test helper, precompile the flattery regexps, and bind `firm` once.
+
+Not yet done: round 3, closing the ticket, the PR, CI and the merge.
