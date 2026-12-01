@@ -352,7 +352,7 @@ type sorter struct {
 // no firm.
 func (srt *sorter) ingest(raw string) store.Message {
 	m := parseMail(raw)
-	known := firmOf(srt.firms, m.sender, "") != ""
+	known := len(firmHits(srt.firms, m.sender, "")) > 0
 	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject,
 		Class: classify(srt.rules, srt.me, known, m.sender, m.subject, m.body)}
 	if !slices.Contains([]string{"sent", "bounce", "linkedin", "placecom"}, msg.Class) {

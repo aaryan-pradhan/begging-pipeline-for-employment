@@ -357,6 +357,8 @@ var corpus = []struct{ from, subject, body, class string }{
 	{"Hooli News <newsletter@hooli.example.com>", "This week at Hooli", "Read more. Unsubscribe.", "noise"},
 	{"Acme <notifications@acme.example.com>", "An update from Acme", "Read more. Unsubscribe.", "human-asks"},
 	{"Dee Park <dee@startup.example.com>", "Quick question", "Are you free for a call?", "human-asks"},
+	{"Sasha Rao <sasha.rao@example.com>", "Quick question", "Are you free for a call?", "human-asks"},          // ends with the student's address, but is not it
+	{"Acme and Kayak <deals@partners.example.com>", "Acme and Kayak", "Read more. Unsubscribe.", "human-asks"}, // two known firms are still known
 }
 
 // logFirms logs one application per firm, so the firms are known.

@@ -135,7 +135,7 @@ func classify(r *mailRules, me []string, known bool, sender, subject, body strin
 	}
 	addr, robot := address(sender), r.is("robot senders", s)
 	switch {
-	case slices.ContainsFunc(me, func(a string) bool { return a != "" && strings.Contains(s, strings.ToLower(a)) }):
+	case slices.ContainsFunc(me, func(a string) bool { return addr == strings.ToLower(a) }):
 		return "sent"
 	case r.is("bounce", sender) || r.is("bounce", subject):
 		return "bounce"
@@ -177,12 +177,24 @@ func classify(r *mailRules, me []string, known bool, sender, subject, body strin
 
 var nonWord = regexp.MustCompile(`\W`)
 
-// firmOf is the one logged firm a mail names, else "": a firm whose name
-// is a whole word, in its logged casing, in the sender or subject, or
-// whose name without punctuation is a label of the sender's domain. A
-// hit inside another hit is dropped (Goldman Sachs inside Goldman Sachs
-// AM), and two distinct firms name none: never a guess.
+// firmOf is the one logged firm a mail names, else "". A hit inside
+// another hit is dropped (Goldman Sachs inside Goldman Sachs AM), and two
+// distinct firms name none: never a guess.
 func firmOf(firms []string, sender, subject string) string {
+	hits := firmHits(firms, sender, subject)
+	hits = slices.DeleteFunc(slices.Clone(hits), func(f string) bool {
+		return slices.ContainsFunc(hits, func(g string) bool { return g != f && strings.Contains(g, f) })
+	})
+	if len(hits) == 1 {
+		return hits[0]
+	}
+	return ""
+}
+
+// firmHits are the logged firms a mail names: each whose name is a whole
+// word, in its logged casing, in the sender or subject, or whose name
+// without punctuation is a label of the sender's domain.
+func firmHits(firms []string, sender, subject string) []string {
 	addr := address(sender)
 	var labels []string
 	if at := strings.LastIndex(addr, "@"); at >= 0 {
@@ -197,13 +209,7 @@ func firmOf(firms []string, sender, subject string) string {
 			hits = append(hits, f)
 		}
 	}
-	hits = slices.DeleteFunc(slices.Clone(hits), func(f string) bool {
-		return slices.ContainsFunc(hits, func(g string) bool { return g != f && strings.Contains(g, f) })
-	})
-	if len(hits) == 1 {
-		return hits[0]
-	}
-	return ""
+	return hits
 }
 
 // wholeWord reports whether word appears in text with no letter, digit or
