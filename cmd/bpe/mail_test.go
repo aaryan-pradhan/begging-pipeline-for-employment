@@ -49,7 +49,9 @@ type fakeIMAP struct {
 
 // newFakeIMAP starts a fake server for the example profile's three
 // addresses and points w at it.
-func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
+// fakeTLS is a TLS listener on 127.0.0.1 with a fresh self-signed
+// certificate, which w is set to trust.
+func fakeTLS(t *testing.T, w *world) net.Listener {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +71,12 @@ func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
+	w.TLS = &tls.Config{RootCAs: pool}
+	return ln
+}
+
+func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
+	ln := fakeTLS(t, w)
 	s := &fakeIMAP{pass: "example-app-password", boxes: map[string]*fakeBox{}}
 	for _, a := range []string{"asha.rao@example.com", "asha.rao@college.example.org", "asha.rao@placement.example.org"} {
 		s.boxes[a] = &fakeBox{validity: "1"}
@@ -82,7 +90,7 @@ func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
 			go s.serve(c)
 		}
 	}()
-	w.IMAP, w.TLS, w.IMAPTimeout = ln.Addr().String(), &tls.Config{RootCAs: pool}, 5*time.Second
+	w.IMAP, w.IMAPTimeout = ln.Addr().String(), 5*time.Second
 	return s
 }
 
