@@ -488,7 +488,7 @@ func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
 		"app/db.go":    "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
 		"app/clean.go": "package app\n\n// Mail goes to asha@example.com, never to a real inbox.\nconst Mail = \"asha@example.com\"\n",
 	})
-	out, _ := bpe(w, "check")
+	out, code := bpe(w, "check")
 	want := []string{
 		"error: home.md:1: absolute home path",
 		"error: email.md:1: real email address",
@@ -496,8 +496,8 @@ func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
 		"error: app/db.go:3: SQL outside the store",
 	}
 	for _, line := range want {
-		if !strings.Contains(out, line+"\n") {
-			t.Errorf("missing %q in %q", line, out)
+		if !strings.Contains(out, line+"\n") || code != 1 {
+			t.Errorf("missing %q in %q (exit %d, want 1)", line, out, code)
 		}
 	}
 	if strings.Contains(out, "clean.go") {
