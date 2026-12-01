@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -146,6 +147,7 @@ type fakeSMTP struct {
 	conns                 int
 	login, from, to, data string
 	refuse                string // the reply to RCPT, like "550 5.1.1 no such user"; "" accepts
+	refuseLogin           bool
 }
 
 func newFakeSMTP(t *testing.T, w *world) *fakeSMTP {
@@ -184,7 +186,11 @@ func (s *fakeSMTP) serve(c net.Conn) {
 		case "AUTH":
 			b, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(arg, "PLAIN "))
 			s.login = string(b)
-			tp.PrintfLine("235 ok")
+			if s.refuseLogin {
+				tp.PrintfLine("535 5.7.8 bad login")
+			} else {
+				tp.PrintfLine("235 ok")
+			}
 		case "MAIL":
 			s.from = arg
 			tp.PrintfLine("250 ok")
@@ -214,7 +220,20 @@ func (s *fakeSMTP) serve(c net.Conn) {
 func TestSendEmailSendsLogsAndRecordsTheApplication(t *testing.T) {
 	w := emailWorld(t, "Asha Rao")
 	s := newFakeSMTP(t, &w)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) string { return gitIn(t, w.Profile, args...) }
+	git("init", "-q")
+	git("config", "user.name", "Asha Rao")
+	git("config", "user.email", "asha@example.com")
+	git("add", ".")
+	git("commit", "-q", "-m", "Start profile")
 	want(t, w, "added: 2026-01-15 | Zeta Capital | Cold email |  | mailto:ann@zeta.example.com | CV_Quant | submitted | via email; review 1", 0, "send", "email", "1")
+	if dirty := git("status", "--porcelain"); dirty != "" {
+		t.Fatalf("status = %q, want bpe.db backed up", dirty)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.login != "\x00asha.rao@example.com\x00example-app-password" || s.from != "FROM:<asha.rao@example.com>" || s.to != "TO:<ann@zeta.example.com>" {
 		t.Fatalf("login %q, from %q, to %q", s.login, s.from, s.to)
 	}
@@ -248,7 +267,9 @@ func TestSendEmailSendsLogsAndRecordsTheApplication(t *testing.T) {
 func TestSendEmailFailureIsLoggedOnceAndNotRetried(t *testing.T) {
 	w := emailWorld(t, "Asha Rao")
 	s := newFakeSMTP(t, &w)
+	s.mu.Lock()
 	s.refuse = "550 5.1.1 no such user"
+	s.mu.Unlock()
 	want(t, w, "error: send failed: 550 5.1.1 no such user", 1, "send", "email", "1")
 	if got := rows(t, w); got != "1 failed, 2 pending" {
 		t.Fatalf("reviews: %s", got)
@@ -256,6 +277,8 @@ func TestSendEmailFailureIsLoggedOnceAndNotRetried(t *testing.T) {
 	if got := sends(t, w); len(got) != 1 || got[0] != "email | Zeta Capital | 1 | failed: 550 5.1.1 no such user" {
 		t.Fatalf("sends: %q", got)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if got := query(t, w, "SELECT count(*) FROM applications"); got[0] != "0" || s.conns != 1 {
 		t.Fatalf("applications %s, connections %d", got[0], s.conns)
 	}
@@ -273,6 +296,36 @@ func TestSendEmailToAnUnreachableServerFails(t *testing.T) {
 	if got := sends(t, w); len(got) != 1 || !strings.HasPrefix(got[0], "email | Zeta Capital | 1 | failed: ") {
 		t.Fatalf("sends: %q", got)
 	}
+	if got := rows(t, w); got != "1 failed, 2 pending" {
+		t.Fatalf("reviews: %s", got)
+	}
+	if got := query(t, w, "SELECT count(*) FROM applications"); got[0] != "0" {
+		t.Fatalf("applications: %s", got[0])
+	}
+}
+
+func TestSendEmailRefusedLoginFails(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	s := newFakeSMTP(t, &w)
+	s.mu.Lock()
+	s.refuseLogin = true
+	s.mu.Unlock()
+	want(t, w, "error: send failed: 535 5.7.8 bad login", 1, "send", "email", "1")
+	if got := sends(t, w); len(got) != 1 || got[0] != "email | Zeta Capital | 1 | failed: 535 5.7.8 bad login" {
+		t.Fatalf("sends: %q", got)
+	}
+}
+
+func TestSendEmailStopsAtTheDefaultCaps(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	for i := range 15 {
+		logSends(t, w, [4]string{"email", fmt.Sprintf("Firm %c", 'A'+i), today, "sent"})
+	}
+	want(t, w, "error: email cap reached: 15/15", 1, "send", "email", "1", "--dry-run")
+	for i := range 5 {
+		logSends(t, w, [4]string{"dm", fmt.Sprintf("Firm %c", 'P'+i), today, "sent"})
+	}
+	want(t, w, "error: new-firm cap reached: 20/20\nerror: email cap reached: 15/15", 1, "send", "email", "1", "--dry-run")
 }
 
 func TestSendEmailWithoutAPasswordSendsNothing(t *testing.T) {
