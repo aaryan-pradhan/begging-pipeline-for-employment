@@ -38,6 +38,19 @@ var flattery = []string{"—", "hope you", "fellow", "passionate", "inspiring", 
 	"quick update", "just checking in", "rare fit", "excited", "no worries", "no pressure", "totally understand", "sorry to",
 	"admire", "impressive", "big fan", "huge fan", "amazing", "incredible", "love what you"}
 
+// flatteryRes is each flattery phrase compiled, in the same order.
+var flatteryRes = func() []*regexp.Regexp {
+	var res []*regexp.Regexp
+	for _, f := range flattery {
+		re := regexp.QuoteMeta(f)
+		if f != "—" {
+			re = `\b` + re + `\b`
+		}
+		res = append(res, regexp.MustCompile(re))
+	}
+	return res
+}()
+
 // placeholder matches a gap left to fill in: a short <…>, […] or {…}, or a
 // TODO, TBD, XXX or lorem. Brackets around a quote are JSON, like a form's
 // one-line answers; <…> with an @ or / is an address; […] keeps a "(" after
@@ -51,11 +64,13 @@ var numList = regexp.MustCompile(`^\[[\s.,]*\d[\d\s.,]*\]$`)
 // and it must be one of the CV's own numbers: "2.4%" is not on a CV that
 // says "12.4%".
 // ponytail: plain integers ("Rank 24") and named facts go unchecked; match them against the CV once a wrong one reaches review.
+// ponytail: dates and times ("10.30", "01.12.2026") count as claims too, as the ticket asks; skip them if they flag real drafts.
 var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
 
 // cvFacts is the extracted text of CV variant cv (a PDF's name in
 // profile/cv/ without .pdf), or of every variant when cv is "", and
 // whether any PDF matched. A PDF without its text is an error.
+// ponytail: cv must be the file's exact stem ("CV_Quant", not "cv_quant.pdf"); fold case and .pdf if that trips the agent.
 func cvFacts(profile, cv string) (string, bool, error) {
 	var b strings.Builder
 	found := false
@@ -111,13 +126,9 @@ func msgCheck(w world, args []string) string {
 		}
 	}
 	lower := strings.ReplaceAll(strings.ToLower(text), "’", "'") // a curly apostrophe too
-	for _, f := range flattery {
-		re := regexp.QuoteMeta(f)
-		if f != "—" {
-			re = `\b` + re + `\b`
-		}
-		if regexp.MustCompile(re).MatchString(lower) {
-			v = append(v, fmt.Sprintf("flattery: %q", f))
+	for i, re := range flatteryRes {
+		if re.MatchString(lower) {
+			v = append(v, fmt.Sprintf("flattery: %q", flattery[i]))
 		}
 	}
 	if cv == "" && channel == "email" {
