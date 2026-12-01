@@ -397,14 +397,18 @@ func gitTree(t *testing.T, files map[string]string) world {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", ".")
 	return w
+}
+
+// gitIn runs git in dir and returns what it printed, failing the test if git fails.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // The guard samples below are split across string concatenations so this
@@ -628,5 +632,367 @@ func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
 	}
 	if !strings.Contains(out, "error: notes.md:3: real email address\n") {
 		t.Errorf("got %q, want line 3 flagged", out)
+	}
+}
+
+// profileRepo is exampleWorld whose profile folder is its own git
+// repository with everything committed, and git runs git there.
+func profileRepo(t *testing.T) (world, func(args ...string) string) {
+	w := exampleWorld(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the developer's own hooks and signing stay out
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) string { return gitIn(t, w.Profile, args...) }
+	git("init", "-q")
+	git("config", "user.name", "Asha Rao")
+	git("config", "user.email", "asha@example.com")
+	git("add", ".")
+	git("commit", "-q", "-m", "Start profile")
+	return w, git
+}
+
+func TestAWriteCommitsOnlyTheFilesItChanged(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, "stories.md", "a story still being written\n")
+	if out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted"); code != 0 {
+		t.Fatalf("add: got %q (exit %d)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want 2", n)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "bpe.db" {
+		t.Fatalf("last commit has %q, want only bpe.db", files)
+	}
+	if msg := git("log", "-1", "--format=%B"); msg != "Log application: Acme" {
+		t.Fatalf("message = %q, want %q", msg, "Log application: Acme")
+	}
+	if dirty := git("status", "--porcelain"); dirty != "M stories.md" {
+		t.Fatalf("status = %q, want stories.md left uncommitted", dirty)
+	}
+}
+
+func TestAnswerAddAndSetupCommitWhatTheyWrote(t *testing.T) {
+	w, git := profileRepo(t)
+	for _, c := range []struct {
+		args           []string
+		files, subject string
+	}{
+		{[]string{"answer", "add", "Notice period", "Two weeks"}, "answers.md", "Save answer: Notice period"},
+		{[]string{"setup"}, "cv/CV_Quant.txt\ncv/CV_Software.txt", "Extract CV text"},
+	} {
+		if out, code := bpe(w, c.args...); code != 0 {
+			t.Fatalf("%v: got %q (exit %d)", c.args, out, code)
+		}
+		if files := git("show", "--name-only", "--format=", "HEAD"); files != c.files {
+			t.Fatalf("%v: last commit has %q, want %q", c.args, files, c.files)
+		}
+		if msg := git("log", "-1", "--format=%B"); msg != c.subject {
+			t.Fatalf("%v: message = %q, want %q", c.args, msg, c.subject)
+		}
+	}
+	if out, _ := bpe(w, "setup"); git("rev-list", "--count", "HEAD") != "3" {
+		t.Fatalf("an unchanged setup (%q) committed again", out)
+	}
+}
+
+func TestALongCommitSubjectIsCutTo50Characters(t *testing.T) {
+	w, git := profileRepo(t)
+	firm := "Zürich Quantitative Research and Trading Partners LLP"
+	bpe(w, "add", "applications", firm, "QR", "Zürich", "https://jobs.example.com/9", "CV_Quant", "submitted")
+	if msg, want := git("log", "-1", "--format=%B"), "Log application: Zürich Quantitative Research and"; msg != want {
+		t.Fatalf("message = %q, want %q", msg, want)
+	}
+	bpe(w, "answer", "add", "Why\n  this role", "Because")
+	if msg, want := git("log", "-1", "--format=%B"), "Save answer: Why this role"; msg != want {
+		t.Fatalf("message = %q, want %q", msg, want)
+	}
+}
+
+func TestAWritePushesToTheProfileRemote(t *testing.T) {
+	w, git := profileRepo(t)
+	remote := filepath.Join(t.TempDir(), "profile.git")
+	gitIn(t, t.TempDir(), "init", "-q", "--bare", remote)
+	git("remote", "add", "origin", remote) // no upstream set: bpe's first push sets it
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+	if pushed := git("--git-dir", remote, "log", "-1", "--format=%s"); pushed != "Save answer: Notice period" {
+		t.Fatalf("remote's last commit is %q, want the new answer", pushed)
+	}
+}
+
+func TestAFailedPushOrCommitWarnsButTheWriteStands(t *testing.T) {
+	w, git := profileRepo(t)
+	git("remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	out, code := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || lines[0] != "answer: Notice period" ||
+		!strings.HasPrefix(lines[1], "warning: profile/ committed but not pushed: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer and one push warning (exit 0)", out, code)
+	}
+	if msg := git("log", "-1", "--format=%s"); msg != "Save answer: Notice period" {
+		t.Fatalf("last commit is %q, want the new answer", msg)
+	}
+	hooks := t.TempDir() // a pre-commit hook that refuses every commit
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("config", "core.hooksPath", hooks)
+	out, code = bpe(w, "answer", "add", "Relocation", "Yes")
+	if want := "answer: Relocation\nwarning: profile/ not backed up: git commit: exit status 1\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	if b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md")); !strings.Contains(string(b), "- Relocation: Yes") {
+		t.Fatalf("answers.md lost the answer: %q", b)
+	}
+	if staged := git("diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("a refused commit left %q staged, want the index as it was", staged)
+	}
+}
+
+func TestWithoutAProfileRepoNothingIsCommittedOrSaid(t *testing.T) {
+	w := exampleWorld(t)
+	project := filepath.Dir(w.Profile) // the project folder is a repository, but profile/ is not its own
+	gitIn(t, project, "init", "-q")
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want only the answer line (exit 0)", out, code)
+	}
+	if out := gitIn(t, project, "rev-list", "--all"); out != "" {
+		t.Fatalf("project repository has commits %q, want none", out)
+	}
+	if out := gitIn(t, project, "diff", "--cached", "--name-only"); out != "" {
+		t.Fatalf("project repository has staged %q, want nothing", out)
+	}
+}
+
+func TestAFailedWriteCommitsNothing(t *testing.T) {
+	w, git := profileRepo(t)
+	if out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/2", "CV_Software", "done"); code != 1 {
+		t.Fatalf("got %q (exit %d), want an error (exit 1)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "1" {
+		t.Fatalf("commits = %s, want only the first: a refused application backs nothing up", n)
+	}
+}
+
+func TestASymlinkedAnswersFileCommitsItsTarget(t *testing.T) {
+	for _, absolute := range []bool{false, true} {
+		t.Run(fmt.Sprint("absolute link: ", absolute), func(t *testing.T) {
+			w, git := profileRepo(t)
+			notes := filepath.Join(w.Profile, "notes", "answers.md")
+			if err := os.Mkdir(filepath.Dir(notes), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(w.Profile, "answers.md"), notes); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join("notes", "answers.md")
+			if absolute {
+				target = notes
+			}
+			if err := os.Symlink(target, filepath.Join(w.Profile, "answers.md")); err != nil {
+				t.Fatal(err)
+			}
+			git("add", "-A")
+			git("commit", "-q", "-m", "Move answers into notes")
+			if absolute { // under a relative profile, as when run from the project folder
+				t.Chdir(filepath.Dir(w.Profile))
+				w.Profile = "profile"
+			}
+			if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+				t.Fatalf("got %q (exit %d)", out, code)
+			}
+			if files := git("show", "--name-only", "--format=", "HEAD"); files != "notes/answers.md" {
+				t.Fatalf("last commit has %q, want notes/answers.md", files)
+			}
+		})
+	}
+}
+
+func TestABrokenProfileRepoWarns(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, ".git", "not a repository\n")
+	out, code := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || lines[0] != "answer: Notice period" ||
+		!strings.HasPrefix(lines[1], "warning: profile/ not backed up: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer and one warning (exit 0)", out, code)
+	}
+}
+
+func TestABackupIgnoresAnInheritedGitDir(t *testing.T) {
+	w, git := profileRepo(t)
+	project := filepath.Dir(w.Profile) // say bpe runs from a hook in the project's own repository
+	gitIn(t, project, "init", "-q")
+	t.Setenv("GIT_DIR", filepath.Join(project, ".git"))
+	t.Setenv("GIT_WORK_TREE", project)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(project, ".git", "index"))
+	bpe(w, "answer", "add", "Notice period", "Two weeks")
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		os.Unsetenv(v)
+	}
+	if msg := git("log", "-1", "--format=%s"); msg != "Save answer: Notice period" {
+		t.Fatalf("profile's last commit is %q, want the new answer", msg)
+	}
+	if out := gitIn(t, project, "diff", "--cached", "--name-only"); out != "" {
+		t.Fatalf("project repository has staged %q, want nothing", out)
+	}
+}
+
+func TestABackupTakesFileNamesLiterally(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, "cv/CV_Quant1.txt", "notes kept by hand\n")
+	git("add", "cv/CV_Quant1.txt")
+	git("commit", "-q", "-m", "Add notes")
+	write(t, w, "cv/CV_Quant1.txt", "notes still being edited\n")
+	for _, name := range []string{"CV_Quant", "CV_Software"} {
+		if err := os.Rename(filepath.Join(w.Profile, "cv", name+".pdf"), filepath.Join(w.Profile, "cv", name+"[1].pdf")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, code := bpe(w, "setup"); code != 0 {
+		t.Fatalf("setup: got %q (exit %d)", out, code)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "cv/CV_Quant[1].txt\ncv/CV_Software[1].txt" {
+		t.Fatalf("last commit has %q, want only the extracted text", files)
+	}
+}
+
+func TestAFileGitWontAddWarns(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, ".gitignore", "bpe.db\n")
+	git("add", ".gitignore")
+	git("commit", "-q", "-m", "Ignore the database")
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[0], "added: ") ||
+		!strings.HasPrefix(lines[1], "warning: profile/ not backed up: git add: ") || code != 0 {
+		t.Fatalf("got %q (exit %d), want the row and one warning (exit 0)", out, code)
+	}
+}
+
+func TestAnEmptyProfileGitDirNeverReachesAParentRepo(t *testing.T) {
+	w := exampleWorld(t)
+	project := filepath.Dir(w.Profile) // a repository above profile/ that doesn't ignore it
+	gitIn(t, project, "init", "-q")
+	if err := os.Mkdir(filepath.Join(w.Profile, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if staged := gitIn(t, project, "diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("parent repository has %q staged (output %q), want nothing", staged, out)
+	}
+}
+
+func TestAFailedAddLeavesNothingStaged(t *testing.T) {
+	w, git := profileRepo(t)
+	write(t, w, ".gitignore", "cv/CV_Software.txt\n")
+	git("add", ".gitignore")
+	git("commit", "-q", "-m", "Ignore one CV's text")
+	out, _ := bpe(w, "setup")
+	if !strings.Contains(out, "\nwarning: profile/ not backed up: git add: ") {
+		t.Fatalf("got %q, want a git add warning", out)
+	}
+	if staged := git("diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("a failed backup left %q staged, want the index as it was", staged)
+	}
+}
+
+func TestACVFolderLinkedOutsideTheProfileIsLeftOut(t *testing.T) {
+	w, git := profileRepo(t)
+	synced := filepath.Join(t.TempDir(), "cv") // say a synced folder elsewhere
+	if err := os.Rename(filepath.Join(w.Profile, "cv"), synced); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(synced, filepath.Join(w.Profile, "cv")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Link the CV folder")
+	if out, code := bpe(w, "setup"); out != "extracted: cv/CV_Quant.txt\nextracted: cv/CV_Software.txt\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want only the extracted lines (exit 0)", out, code)
+	}
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want no new one: the text lives outside profile/", n)
+	}
+}
+
+func TestTheStudentsHooksStillReadGlobs(t *testing.T) {
+	w, git := profileRepo(t)
+	hooks := t.TempDir() // a pre-commit hook that refuses any database
+	hook := "#!/bin/sh\n[ -z \"$(git diff --cached --name-only -- '*.db')\" ]\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("config", "core.hooksPath", hooks)
+	out, _ := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if !strings.HasSuffix(out, "\nwarning: profile/ not backed up: git commit: exit status 1\n") {
+		t.Fatalf("got %q, want the hook to refuse the commit", out)
+	}
+}
+
+func TestARejectedPushSaysWhy(t *testing.T) {
+	w, git := profileRepo(t)
+	remote := filepath.Join(t.TempDir(), "profile.git")
+	gitIn(t, filepath.Dir(remote), "init", "-q", "--bare", remote)
+	git("remote", "add", "origin", remote)
+	git("push", "-q", "-u", "origin", "HEAD")
+	other := filepath.Join(t.TempDir(), "laptop") // the same profile, pushed from another machine
+	gitIn(t, filepath.Dir(other), "clone", "-q", remote, other)
+	gitIn(t, other, "-c", "user.name=Asha Rao", "-c", "user.email=asha@example.com", "commit", "-q", "--allow-empty", "-m", "From the laptop")
+	gitIn(t, other, "push", "-q")
+	out, _ := bpe(w, "answer", "add", "Notice period", "Two weeks")
+	if !strings.Contains(out, "\nwarning: profile/ committed but not pushed: ! [rejected]") {
+		t.Fatalf("got %q, want the push's rejection in the warning", out)
+	}
+}
+
+func TestTextRemovedUnderALinkedCVFolderIsCommitted(t *testing.T) {
+	w, git := profileRepo(t)
+	if err := os.Rename(filepath.Join(w.Profile, "cv"), filepath.Join(w.Profile, "cvs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("cvs", filepath.Join(w.Profile, "cv")); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "setup"); code != 0 {
+		t.Fatalf("setup: got %q (exit %d)", out, code)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "Link the CV folder")
+	w.Pdftotext = "false" // every extraction fails, so setup removes the old text
+	if out, code := bpe(w, "setup"); strings.Contains(out, "warning") || code != 1 {
+		t.Fatalf("setup: got %q (exit %d), want extraction errors and no warning (exit 1)", out, code)
+	}
+	if files := git("show", "--name-only", "--format=", "HEAD"); files != "cvs/CV_Quant.txt\ncvs/CV_Software.txt" {
+		t.Fatalf("last commit has %q, want both removed texts", files)
+	}
+}
+
+func TestAFailedAddOfARemovedFileWarns(t *testing.T) {
+	w, _ := profileRepo(t)
+	if out, code := bpe(w, "setup"); code != 0 { // commits the text it extracts
+		t.Fatalf("setup: got %q (exit %d)", out, code)
+	}
+	write(t, w, ".git/index.lock", "") // say a git app is busy with the index
+	w.Pdftotext = "false"              // every extraction fails, so setup removes the old text
+	if out, _ := bpe(w, "setup"); !strings.Contains(out, "\nwarning: profile/ not backed up: git add: ") {
+		t.Fatalf("got %q, want a git add warning", out)
+	}
+}
+
+func TestABackupIgnoresConfigFromAnOuterGitCommand(t *testing.T) {
+	w, git := profileRepo(t)
+	hooks := t.TempDir() // the outer repository's hooks, which refuse every commit
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.hookspath'='"+hooks+"'") // as `git -c core.hooksPath=... commit` passes to a hook running bpe
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+	t.Setenv("GIT_CONFIG_VALUE_0", hooks)
+	if out, code := bpe(w, "answer", "add", "Notice period", "Two weeks"); out != "answer: Notice period\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want the answer backed up quietly", out, code)
+	}
+	os.Unsetenv("GIT_CONFIG_PARAMETERS")
+	os.Unsetenv("GIT_CONFIG_COUNT")
+	if n := git("rev-list", "--count", "HEAD"); n != "2" {
+		t.Fatalf("commits = %s, want 2", n)
 	}
 }

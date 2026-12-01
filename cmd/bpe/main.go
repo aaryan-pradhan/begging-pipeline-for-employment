@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,7 +84,7 @@ func addApplication(w world, args []string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	return "added: " + strings.Join(f, " | ")
+	return "added: " + strings.Join(f, " | ") + backup(w.Profile, "Log application: "+f[1], "bpe.db")
 }
 
 // check checks the student's setup, then runs the contributor checks in
@@ -115,4 +116,127 @@ func check(w world) string {
 		return "ok"
 	}
 	return strings.Join(fails, "\n")
+}
+
+// backup commits the given files in profile/ when profile/ is its own git
+// repository and they changed, then pushes when it has a remote, so the
+// student's data keeps a history. Each verb calls it after a write that
+// succeeded. It returns "" or, when git fails, a newline and one warning
+// line; the write itself still stands.
+func backup(profile, subject string, names ...string) string {
+	if _, err := os.Stat(filepath.Join(profile, ".git")); err != nil {
+		return ""
+	}
+	resolved := func(p string) string { // absolute and links resolved, so paths compare; "" if p is missing
+		p, _ = filepath.Abs(p)
+		p, _ = filepath.EvalSymlinks(p)
+		return p
+	}
+	var files []string // what changed on disk: a linked file's target, never the link
+	for _, f := range names {
+		target := resolved(filepath.Join(profile, f))
+		if target == "" { // gone: git may still have a deletion to commit, under its folder's real name
+			dir := resolved(filepath.Join(profile, filepath.Dir(f)))
+			if dir == "" { // its folder is gone too
+				files = append(files, f)
+				continue
+			}
+			target = filepath.Join(dir, filepath.Base(f))
+		}
+		if rel, err := filepath.Rel(resolved(profile), target); err == nil && filepath.IsLocal(rel) {
+			files = append(files, rel)
+		} // else it lives outside profile/, so it isn't the profile's to back up
+	}
+	if len(files) == 0 {
+		return ""
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		// A GIT_DIR or `git -c` config from a hook would point git at another repository than profile/,
+		// or bring that repository's settings along.
+		if k, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+			"GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
+			"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_QUARANTINE_PATH"}, k) {
+			env = append(env, kv)
+		}
+	}
+	if abs, err := filepath.Abs(profile); err == nil {
+		// A broken profile/.git must not send git up to a repository above it.
+		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(abs))
+	}
+	// ponytail: ssh or gpg may still ask on a terminal and stall bpe; add a timeout if that bites.
+	env = append(env, "GIT_TERMINAL_PROMPT=0") // git never asks for a password
+	literal := func(paths []string) []string { // a CV named CV[1].pdf matches only itself
+		var specs []string
+		for _, p := range paths {
+			specs = append(specs, ":(literal)"+p)
+		}
+		return specs
+	}
+	git := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", append([]string{"-C", profile}, args...)...)
+		cmd.Env = env
+		return cmd.Output()
+	}
+	why := func(err error) string { // git's complaint: its first error line, else its first line
+		var e *exec.ExitError
+		if !errors.As(err, &e) {
+			return err.Error()
+		}
+		lines := strings.Split(strings.TrimSpace(string(e.Stderr)), "\n")
+		for _, line := range lines {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "fatal:") ||
+				strings.HasPrefix(line, "! ") { // a push's rejection comes after a "To <remote>" line
+				return strings.Join(strings.Fields(line), " ")
+			}
+		}
+		if lines[0] != "" {
+			return lines[0]
+		}
+		return err.Error()
+	}
+	var addErr error
+	for _, f := range files {
+		if _, err := git(append([]string{"add", "-A", "--"}, literal([]string{f})...)...); err != nil {
+			// A file neither on disk nor tracked fails too, but has nothing to commit.
+			_, statErr := os.Lstat(filepath.Join(profile, f))
+			if tracked, _ := git(append([]string{"ls-files", "--"}, literal([]string{f})...)...); statErr == nil || len(tracked) > 0 {
+				addErr = err
+				break
+			}
+		}
+	}
+	staged, err := git(append([]string{"diff", "--cached", "--name-only", "-z", "--"}, literal(files)...)...)
+	if err != nil {
+		return "\nwarning: profile/ not backed up: git diff: " + why(err)
+	}
+	if len(staged) == 0 && addErr == nil {
+		return ""
+	}
+	paths := strings.Split(strings.TrimSuffix(string(staged), "\x00"), "\x00")
+	unstage := func() { // put these paths back to HEAD in the index, so nothing of bpe's waits to be committed
+		if len(staged) > 0 {
+			git(append([]string{"reset", "-q", "--"}, literal(paths)...)...)
+		}
+	}
+	if addErr != nil {
+		unstage()
+		return "\nwarning: profile/ not backed up: git add: " + why(addErr)
+	}
+	subject = strings.Join(strings.Fields(subject), " ") // one line, even from a multi-line answer
+	if r := []rune(subject); len(r) > 50 {
+		// ponytail: a long firm or question loses its tail; shorten the name instead if that hides too much.
+		subject = strings.TrimSpace(string(r[:50]))
+	}
+	if _, err := git(append([]string{"commit", "-q", "-m", subject, "--"}, literal(paths)...)...); err != nil {
+		unstage()
+		return "\nwarning: profile/ not backed up: git commit: " + why(err)
+	}
+	if remotes, _ := git("remote"); len(remotes) == 0 {
+		return ""
+	}
+	if _, err := git("-c", "push.autoSetupRemote=true", "push", "-q"); err != nil { // a remote added without -u still gets pushed
+		return "\nwarning: profile/ committed but not pushed: " + why(err)
+	}
+	return ""
 }

@@ -91,7 +91,7 @@ Report:
 - Then tell me in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 04-profile-git-backups
+- [x] 04-profile-git-backups
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/04-profile-git-backups.md
