@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -16,16 +17,18 @@ import (
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
-// world is everything bpe touches outside itself. The network and the
-// mailbox join it with the tickets that first need them.
+// world is everything bpe touches outside itself. The network joins it
+// with the tickets that first need it.
 type world struct {
 	Profile   string // the profile folder: profile/ under the project folder
 	Now       func() time.Time
-	Pdftotext string // the pdftotext command that extracts CV text
+	Pdftotext string      // the pdftotext command that extracts CV text
+	IMAP      string      // the mailbox: an IMAP server's host:port, spoken to over TLS
+	TLS       *tls.Config // nil trusts the system's certificates
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext"}))
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext", IMAP: "imap.gmail.com:993"}))
 }
 
 const usage = `usage:
@@ -34,6 +37,7 @@ const usage = `usage:
   bpe answer <topic>   the saved answer whose question best matches
   bpe answer add <question> <answer>   save an answer, replacing one to the same question
   bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
+  bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
   bpe setup   extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
@@ -56,6 +60,8 @@ func run(args []string, out io.Writer, w world) int {
 		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
 		msg = check(w)
+	case len(args) >= 2 && args[0] == "mail" && args[1] == "poll":
+		msg = mailPoll(w, args[2:])
 	default:
 		fmt.Fprintln(out, usage)
 		return 2

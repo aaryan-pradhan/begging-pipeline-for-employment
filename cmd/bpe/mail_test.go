@@ -1,0 +1,233 @@
+package main
+
+import (
+	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"database/sql"
+	"fmt"
+	"math/big"
+	"net"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeMail is one message in a fake mailbox. Every address in it is made up.
+type fakeMail struct {
+	uid    int
+	thread string
+	date   time.Time // the server's internal date, which SINCE compares
+	raw    string
+}
+
+// fakeBox is one account's [Gmail]/All Mail.
+type fakeBox struct {
+	validity string
+	mails    []fakeMail
+}
+
+// fakeIMAP is a scripted IMAP server on loopback that speaks the subset bpe
+// uses: LOGIN, EXAMINE, UID SEARCH, UID FETCH and LOGOUT, over TLS.
+type fakeIMAP struct {
+	mu      sync.Mutex
+	boxes   map[string]*fakeBox // by login user
+	pass    string
+	log     []string // every command received, without its tag
+	fetches []int    // how many UIDs each UID FETCH asked for
+}
+
+// newFakeIMAP starts a fake server for the example profile's three
+// addresses and points w at it.
+func newFakeIMAP(t *testing.T, w *world) *fakeIMAP {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := x509.ParseCertificate(der)
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	s := &fakeIMAP{pass: "example-app-password", boxes: map[string]*fakeBox{}}
+	for _, a := range []string{"asha.rao@example.com", "asha.rao@college.example.org", "asha.rao@placement.example.org"} {
+		s.boxes[a] = &fakeBox{validity: "1"}
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go s.serve(c)
+		}
+	}()
+	w.IMAP, w.TLS = ln.Addr().String(), &tls.Config{RootCAs: pool}
+	return s
+}
+
+var (
+	quotedArg = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+	uidFrom   = regexp.MustCompile(`^UID SEARCH UID (\d+):\*$`)
+	sinceArg  = regexp.MustCompile(`^UID SEARCH SINCE (\d{2}-\w{3}-\d{4})$`)
+	fetchArg  = regexp.MustCompile(`^UID FETCH ([\d,]+) \(X-GM-THRID BODY\.PEEK\[\]\)$`)
+)
+
+func (s *fakeIMAP) serve(c net.Conn) {
+	defer c.Close()
+	r := bufio.NewReader(c)
+	say := func(f string, a ...any) { fmt.Fprintf(c, f+"\r\n", a...) }
+	say("* OK fake IMAP ready")
+	var box *fakeBox
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		tag, cmd, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		s.mu.Lock()
+		s.log = append(s.log, cmd)
+		switch {
+		case strings.HasPrefix(cmd, "LOGIN "):
+			args := quotedArg.FindAllStringSubmatch(cmd, -1)
+			if len(args) == 2 && s.boxes[args[0][1]] != nil && args[1][1] == s.pass {
+				box = s.boxes[args[0][1]]
+				say("%s OK logged in", tag)
+			} else {
+				say("%s NO [AUTHENTICATIONFAILED] Invalid credentials", tag)
+			}
+		case box == nil:
+			say("%s BAD log in first", tag)
+		case cmd == `EXAMINE "[Gmail]/All Mail"`:
+			say("* %d EXISTS", len(box.mails))
+			say("* OK [UIDVALIDITY %s] UIDs valid", box.validity)
+			say("%s OK [READ-ONLY] examined", tag)
+		case uidFrom.MatchString(cmd) || sinceArg.MatchString(cmd):
+			var uids []string
+			from, _ := strconv.Atoi(append(uidFrom.FindStringSubmatch(cmd), "", "")[1])
+			for _, m := range box.mails {
+				if since := sinceArg.FindStringSubmatch(cmd); since != nil {
+					day, _ := time.Parse("02-Jan-2006", since[1])
+					if !m.date.Before(day) {
+						uids = append(uids, strconv.Itoa(m.uid))
+					}
+				} else if m.uid >= from {
+					uids = append(uids, strconv.Itoa(m.uid))
+				}
+			}
+			if len(uids) == 0 && from > 0 && len(box.mails) > 0 { // n:* always holds the highest UID
+				uids = append(uids, strconv.Itoa(box.mails[len(box.mails)-1].uid))
+			}
+			say("* SEARCH %s", strings.Join(uids, " "))
+			say("%s OK search done", tag)
+		case fetchArg.MatchString(cmd):
+			set := strings.Split(fetchArg.FindStringSubmatch(cmd)[1], ",")
+			s.fetches = append(s.fetches, len(set))
+			for i, m := range box.mails {
+				if slices.Contains(set, strconv.Itoa(m.uid)) {
+					say("* %d FETCH (X-GM-THRID %s UID %d BODY[] {%d}\r\n%s)", i+1, m.thread, m.uid, len(m.raw), m.raw)
+				}
+			}
+			say("%s OK fetch done", tag)
+		case cmd == "LOGOUT":
+			say("* BYE")
+			say("%s OK bye", tag)
+			s.mu.Unlock()
+			return
+		default:
+			say("%s BAD unknown command", tag)
+		}
+		s.mu.Unlock()
+	}
+}
+
+// add puts a plain-text mail into the account's box, dated day at 10:00 IST.
+func (s *fakeIMAP) add(account string, uid int, day, from, subject, body string) {
+	date, _ := time.Parse("2006-01-02 15:04 -0700", day+" 10:00 +0530")
+	s.addRaw(account, uid, date, fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%d@mail.example.com>\r\n"+
+		"Content-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n", from, account, subject, date.Format(time.RFC1123Z), uid, body))
+}
+
+func (s *fakeIMAP) addRaw(account string, uid int, date time.Time, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.boxes[account]
+	b.mails = append(b.mails, fakeMail{uid: uid, thread: fmt.Sprint(1800000 + uid), date: date, raw: raw})
+}
+
+func (s *fakeIMAP) commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.log)
+}
+
+// query returns the rows of one query on the profile's database, each row's columns joined by " | ".
+func query(t *testing.T, w world, q string) []string {
+	db, err := sql.Open("sqlite", w.Profile+"/bpe.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, _ := rows.Columns()
+	var out []string
+	for rows.Next() {
+		vals := make([]sql.NullString, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		var s []string
+		for _, v := range vals {
+			s = append(s, v.String)
+		}
+		out = append(out, strings.Join(s, " | "))
+	}
+	return out
+}
+
+const offcampus = "asha.rao@example.com"
+
+func TestFirstPollFetchesSinceTheProfileDate(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 7, "2025-12-20", "Old News <old@news.example.com>", "Before the since date", "Too old.")
+	s.add(offcampus, 9, "2026-01-10", "Ann Lee <ann@acme.example.com>", "Hello", "Are you free for a call?")
+	s.add(offcampus, 12, "2026-01-12", "Bo Chan <bo@globex.example.com>", "Hi again", "Any news?")
+	out, code := bpe(w, "mail", "poll", "offcampus")
+	if out != "offcampus 2\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q", out, code, "offcampus 2\n")
+	}
+	if cmds := s.commands(); !slices.Contains(cmds, `LOGIN "asha.rao@example.com" "example-app-password"`) ||
+		!slices.Contains(cmds, `EXAMINE "[Gmail]/All Mail"`) || !slices.Contains(cmds, "UID SEARCH SINCE 01-Jan-2026") {
+		t.Fatalf("commands %q: want a login, a read-only select and a search since the profile's mail_since", cmds)
+	}
+	if got := query(t, w, "SELECT account, uid, thread_id FROM messages ORDER BY uid"); !slices.Equal(got,
+		[]string{"offcampus | 9 | 1800009", "offcampus | 12 | 1800012"}) {
+		t.Fatalf("messages %q", got)
+	}
+}

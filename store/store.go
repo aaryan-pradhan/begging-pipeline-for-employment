@@ -56,3 +56,93 @@ func open(path string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+// Message is one polled mail. Empty strings are stored as NULL.
+type Message struct {
+	Account                                                                          string
+	UID                                                                              int
+	Thread, MessageID, InReplyTo, Sender, Subject, Snippet, Date, Class, Firm, Start string
+}
+
+// Mailbox is what the database remembers of an account's mailbox: its
+// UIDVALIDITY ("" before the first poll) and the highest UID stored.
+func Mailbox(path, account string) (validity string, lastUID int, err error) {
+	db, err := open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer db.Close()
+	err = db.QueryRow("SELECT uidvalidity, last_uid FROM mailboxes WHERE account = ?", account).Scan(&validity, &lastUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return validity, lastUID, err
+}
+
+// AddMessages stores one batch of an account's mail and its mailbox's
+// UIDVALIDITY, advancing its last UID, all or nothing. A message already
+// stored is re-sorted unless it was handled. It returns how many were new.
+func AddMessages(path, account, validity string, ms []Message) (int, error) {
+	db, err := open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	null := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	last, added := 0, 0
+	for _, m := range ms {
+		res, err := tx.Exec(`INSERT OR IGNORE INTO messages (account, uid, thread_id, message_id, in_reply_to, sender, subject, snippet, date, class, firm, start)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account, m.UID, null(m.Thread), null(m.MessageID), null(m.InReplyTo),
+			null(m.Sender), null(m.Subject), null(m.Snippet), null(m.Date), m.Class, null(m.Firm), null(m.Start))
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			added++
+		} else if _, err := tx.Exec("UPDATE messages SET class = ?, firm = ?, start = ? WHERE account = ? AND uid = ? AND handled = 0",
+			m.Class, null(m.Firm), null(m.Start), account, m.UID); err != nil {
+			return 0, err
+		}
+		last = max(last, m.UID)
+	}
+	if _, err := tx.Exec(`INSERT INTO mailboxes (account, uidvalidity, last_uid) VALUES (?, ?, ?)
+		ON CONFLICT (account) DO UPDATE SET uidvalidity = excluded.uidvalidity, last_uid = max(last_uid, excluded.last_uid)`,
+		account, validity, last); err != nil {
+		return 0, err
+	}
+	return added, tx.Commit()
+}
+
+// Firms is every firm logged in applications, one spelling per firm
+// whatever its case.
+func Firms(path string) ([]string, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var firms []string
+	for rows.Next() {
+		var f string
+		if err := rows.Scan(&f); err != nil {
+			return nil, err
+		}
+		firms = append(firms, f)
+	}
+	return firms, rows.Err()
+}

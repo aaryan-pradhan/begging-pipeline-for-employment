@@ -12,3 +12,26 @@ CREATE TABLE IF NOT EXISTS applications (
   applied_at TEXT,
   UNIQUE (firm COLLATE NOCASE, url)
 );
+
+CREATE TABLE IF NOT EXISTS messages (
+  account TEXT NOT NULL,  -- the details.toml emails field it came in on, e.g. offcampus
+  uid INTEGER NOT NULL,
+  thread_id TEXT,
+  message_id TEXT,
+  in_reply_to TEXT,
+  sender TEXT,
+  subject TEXT,
+  snippet TEXT,
+  date TEXT,  -- UTC
+  class TEXT NOT NULL CHECK (class IN ('sent', 'noise', 'ack', 'bounce', 'linkedin', 'placecom', 'rejection', 'progress', 'offer', 'human-asks')),
+  firm TEXT,
+  start TEXT,  -- a progress mail's test or interview start, in the profile's time zone
+  handled INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (account, uid)
+);
+
+CREATE TABLE IF NOT EXISTS mailboxes (
+  account TEXT PRIMARY KEY,
+  uidvalidity TEXT NOT NULL,
+  last_uid INTEGER NOT NULL DEFAULT 0
+);

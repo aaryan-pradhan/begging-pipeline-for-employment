@@ -12,6 +12,7 @@ roll = "00EX00000"
 college = "IIT Kharagpur"     # picks your college's on-campus plug-in
 city = "Pune"
 timezone = "Asia/Kolkata"
+mail_since = "2026-01-01"     # the first mail poll fetches mail from this day on
 
 [emails]
 # One address per job. The same address may do more than one job.
