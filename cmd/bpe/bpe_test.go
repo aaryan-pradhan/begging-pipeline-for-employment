@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,5 +78,18 @@ func TestCheckFailsOnAnUnformattedFile(t *testing.T) {
 	out, code := bpe(w, "check")
 	if !strings.HasPrefix(out, "error: gofmt: x.go needs formatting") || code != 1 {
 		t.Fatalf("got %q (exit %d), want a gofmt error naming x.go (exit 1)", out, code)
+	}
+}
+
+func TestOnlyProgressAndClosedCarryANote(t *testing.T) {
+	w := fakeWorld(t)
+	for i, c := range []struct {
+		status string
+		ok     bool
+	}{{"progress:told", true}, {"closed:rejected", true}, {"progress", false}, {"closed:", false}, {"offer:yay", false}, {"submitted:x", false}} {
+		out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", fmt.Sprintf("https://jobs.example.com/%d", i), "CV_Software", c.status)
+		if strings.HasPrefix(out, "added: ") != c.ok || (code == 0) != c.ok {
+			t.Errorf("status %q: got %q (exit %d), want accepted=%v", c.status, out, code, c.ok)
+		}
 	}
 }

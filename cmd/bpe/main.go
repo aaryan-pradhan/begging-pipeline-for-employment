@@ -71,19 +71,19 @@ func withDB(w world, f func(*sql.DB) string) string {
 }
 
 // addApplication logs one off-campus application:
-// <firm> <role> <city> <url> <cv> <status> [remarks].
-func addApplication(db *sql.DB, now time.Time, a []string) string {
-	f := append([]string{now.Format(time.DateOnly)}, a...)
-	if len(f) < 8 {
-		f = append(f, "")
+// <firm> <role> <city> <url> <cv> <status> [remarks]. The fields, as
+// printed: date | firm | role | city | url | cv | status | remarks.
+func addApplication(db *sql.DB, now time.Time, args []string) string {
+	f := append(append([]string{now.Format(time.DateOnly)}, args...), "")[:8] // remarks default to ""
+	status, note, _ := strings.Cut(f[6], ":")
+	var noteOrNull any
+	if note != "" {
+		noteOrNull = note
 	}
-	status, note, hasNote := strings.Cut(f[6], ":")
-	var n any
-	if hasNote {
-		n = note
-	}
+	// ponytail: always channel 'off' (campus rows arrive with the college plug-in).
 	_, err := db.Exec(`INSERT INTO applications (applied_at, firm, role, city, url, cv, status, note, remarks, channel)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'off')`, f[0], f[1], f[2], f[3], f[4], f[5], status, n, f[7])
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'off')`, f[0], f[1], f[2], f[3], f[4], f[5], status, noteOrNull, f[7])
+	// ponytail: matches the driver's message; firm+url is the table's only UNIQUE, so it means a repeat.
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return "already logged: " + f[1] + " " + f[4]
 	}
