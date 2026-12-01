@@ -3,7 +3,10 @@
 Read by `bpe firm <name>` and every gate before acting on a firm. One firm
 per line: `- Name: reason`. Case, punctuation and words like Pvt, Ltd,
 India or Group don't matter, and a shorter name matches a longer one that
-starts with it ("Acme" is "Acme Labs"). Add a firm the day you decide on it.
+starts with it ("Acme" is "Acme Labs"). Two names that share a first word
+of 5 or more letters are one firm too ("Globex Tokyo" is "Globex Markets"),
+unless the word is a common one like General or Global. Add a firm the day
+you decide on it.
 
 ## closed
 Firms you are done with: never contact or apply.

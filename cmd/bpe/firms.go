@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,15 +13,18 @@ import (
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
+// firmStates are a firm's states, in order of precedence.
+var firmStates = []string{"special", "closed", "campus", "B", "protected", "C"}
+
 // listed is one firm the student wrote down, with why.
 type listed struct{ name, why string }
 
 // firmSets is everything that decides a firm's state.
 type firmSets struct {
-	lists   map[string][]listed // "special", "closed", "campus", "B": profile/firms.md, then the store's applications
-	aliases map[string][]string // an alias's key -> the words of the name it stands for
-	today   string              // the date in the student's time zone, and the first placement day
-	day     string
+	lists        map[string][]listed // by firms.md section ("closed", "B", "special", "aliases", "last"), then "campus" and more from the store's applications
+	aliases      map[string][]string // an alias's key -> the words of the name it stands for
+	today        string              // the date in the student's time zone
+	placementDay string              // the first placement day, from details.toml
 }
 
 // hardware matches a hardware or core role: a last-year firm that came only
@@ -88,8 +90,8 @@ var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "s
 // loadFirmSets reads the firm lists file, the placement day and the
 // store's applications.
 func loadFirmSets(w world) (firmSets, error) {
-	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
-		return firmSets{}, errors.New("no profile/ folder here; run bpe from the project folder")
+	if err := needProfile(w.Profile); err != nil {
+		return firmSets{}, err
 	}
 	d, err := details(w.Profile)
 	if err != nil {
@@ -106,7 +108,7 @@ func loadFirmSets(w world) (firmSets, error) {
 	if err != nil {
 		return firmSets{}, err
 	}
-	s := firmSets{lists: map[string][]listed{}, aliases: map[string][]string{}, today: w.Now().In(loc).Format(time.DateOnly), day: d["placement_day"]}
+	s := firmSets{lists: map[string][]listed{}, aliases: map[string][]string{}, today: w.Now().In(loc).Format(time.DateOnly), placementDay: d["placement_day"]}
 	section := ""
 	for i, line := range strings.Split(strings.TrimPrefix(string(b), "\ufeff"), "\n") {
 		line = strings.TrimSpace(line)
@@ -155,7 +157,7 @@ func loadFirmSets(w world) (firmSets, error) {
 
 // state is a firm's state and why.
 func (s firmSets) state(name string) (string, string) {
-	for _, st := range []string{"special", "closed", "campus", "B"} {
+	for _, st := range firmStates[:4] { // the states a list decides
 		for _, f := range s.lists[st] {
 			if s.same(f.name, name) {
 				return st, f.why
@@ -173,10 +175,10 @@ func (s firmSets) state(name string) (string, string) {
 		return "C", "never on campus"
 	case !slices.ContainsFunc(roles, func(r string) bool { return !hardware.MatchString(r) }):
 		return "C", "came last year for hardware/core roles only"
-	case s.today < s.day:
-		return "protected", "came last year; connect only until " + s.day
+	case s.today < s.placementDay:
+		return "protected", "came last year; connect only until " + s.placementDay
 	}
-	return "C", "came last year, not on campus by " + s.day
+	return "C", "came last year, not on campus by " + s.placementDay
 }
 
 // firm prints one firm's state: bpe firm <name>.
@@ -192,15 +194,15 @@ func firm(w world, name string) string {
 // firms lists every known firm in one state, one per line: bpe firms <state>.
 // A firm known under several names is listed once, under its first.
 func firms(w world, state string) string {
-	if !slices.Contains([]string{"special", "closed", "campus", "B", "protected", "C"}, state) {
-		return "error: no state " + state + "; want special, closed, campus, B, protected or C"
+	if !slices.Contains(firmStates, state) {
+		return "error: no state " + state + "; want " + strings.Join(firmStates[:5], ", ") + " or C"
 	}
 	s, err := loadFirmSets(w)
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	var known, in []string
-	for _, l := range []string{"special", "closed", "campus", "B", "last"} {
+	var known, in []string // ponytail: same() over every pair; index by first word if the lists grow to thousands
+	for _, l := range append(firmStates[:4:4], "last") {
 		for _, f := range s.lists[l] {
 			if !slices.ContainsFunc(known, func(k string) bool { return s.same(k, f.name) }) {
 				known = append(known, f.name)

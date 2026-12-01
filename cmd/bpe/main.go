@@ -83,8 +83,8 @@ func run(args []string, out io.Writer, w world) int {
 // <firm> <role> <city> <url> <cv> <status> [remarks]. The fields, as
 // printed: date | firm | role | city | url | cv | status | remarks.
 func addApplication(w world, args []string) string {
-	if fi, err := os.Stat(w.Profile); err != nil || !fi.IsDir() {
-		return "error: no profile/ folder here; run bpe from the project folder"
+	if err := needProfile(w.Profile); err != nil {
+		return "error: " + err.Error()
 	}
 	f := append(append([]string{w.Now().Format(time.DateOnly)}, args...), "")[:8] // remarks default to ""
 	status, note, _ := strings.Cut(f[6], ":")
@@ -97,6 +97,14 @@ func addApplication(w world, args []string) string {
 		return "error: " + err.Error()
 	}
 	return "added: " + strings.Join(f, " | ") + backup(w.Profile, "Log application: "+f[1], "bpe.db")
+}
+
+// needProfile says plainly when bpe runs where there is no profile/ folder.
+func needProfile(profile string) error {
+	if fi, err := os.Stat(profile); err != nil || !fi.IsDir() {
+		return errors.New("no profile/ folder here; run bpe from the project folder")
+	}
+	return nil
 }
 
 // check checks the student's setup, then runs the contributor checks in
