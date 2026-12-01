@@ -523,3 +523,10 @@ func TestCheckSparesIDsAndTimestampsThatLookLikePhones(t *testing.T) {
 		t.Errorf("flagged an ID or a timestamp: %q", out)
 	}
 }
+
+func TestCheckSparesPDFCrossReferenceLines(t *testing.T) {
+	w := gitTree(t, map[string]string{"testdata/cv.pdf": "%PDF-1.4\n\x00\x01\x02\n0000000015 00000 n\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "cv.pdf") {
+		t.Errorf("flagged an xref line: %q", out)
+	}
+}
