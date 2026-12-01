@@ -504,3 +504,15 @@ func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
 		t.Errorf("flagged the clean file: %q", out)
 	}
 }
+
+func TestCheckSaysSoWhenGitCantListTheFiles(t *testing.T) {
+	w := fakeWorld(t)
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("not a gitdir\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "check"); !strings.Contains(out, "error: guards: git ls-files: ") || code != 1 {
+		t.Fatalf("got %q (exit %d), want an error line saying the guards couldn't run (exit 1)", out, code)
+	}
+}

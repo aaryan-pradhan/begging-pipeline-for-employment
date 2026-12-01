@@ -73,8 +73,15 @@ func guards(dir string) []string {
 	cmd := exec.Command("git", "ls-files", "-z")
 	cmd.Dir = dir
 	out, err := cmd.Output()
+	if _, statErr := os.Stat(filepath.Join(dir, ".git")); err != nil && statErr != nil {
+		return nil // not a git repo (a zip download), so no contributor to guard
+	}
 	if err != nil {
-		return nil // ponytail: not a git repo (a zip download), so no contributor to guard
+		msg := err.Error()
+		if e, ok := err.(*exec.ExitError); ok && len(e.Stderr) > 0 {
+			msg = strings.TrimSpace(string(e.Stderr))
+		}
+		return []string{"error: guards: git ls-files: " + msg}
 	}
 	var fails []string
 	for _, f := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
