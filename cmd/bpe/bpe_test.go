@@ -605,3 +605,14 @@ func TestCheckSaysSoWhenItCantReadAFile(t *testing.T) {
 		t.Errorf("got %q (exit %d), want an error naming notes.md (exit 1)", out, code)
 	}
 }
+
+func TestCheckSparesRangesAndDecimalsButNotE164(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "stipend 50000-80000\nports 30000 32767\nx = 7000000000.0\ntel:+1555123" + "4567\n"})
+	out, _ := bpe(w, "check")
+	if strings.Contains(out, "notes.md:1:") || strings.Contains(out, "notes.md:2:") || strings.Contains(out, "notes.md:3:") {
+		t.Errorf("flagged a range, a port pair or a decimal: %q", out)
+	}
+	if !strings.Contains(out, "error: notes.md:4: phone number\n") {
+		t.Errorf("got %q, want the E.164 number on line 4 flagged", out)
+	}
+}
