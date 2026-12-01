@@ -228,6 +228,8 @@ func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
 			"error: profile/stories.md is missing; copy it from example-profile/ and fill it in"},
 		{"missing field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name = \"Asha Rao\"\n") },
 			"error: details.toml: phone is missing"},
+		{"unreadable details", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name Asha Rao\n") },
+			`error: details.toml line 1: want field = "value"`},
 		{"empty field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "roll = \"\"\n") },
 			"error: details.toml: roll is empty"},
 		{"no CVs", func(t *testing.T, w *world) { os.RemoveAll(filepath.Join(w.Profile, "cv")) },
