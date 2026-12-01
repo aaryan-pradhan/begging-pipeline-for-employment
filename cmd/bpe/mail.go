@@ -67,7 +67,7 @@ func mailPoll(w world, args []string) string {
 	if srt.firms, err = store.Firms(db); err != nil {
 		return "error: " + err.Error()
 	}
-	senders, err := store.Senders(db)
+	senders, err := store.Senders(db, append(notFirms, "noise")...) // people, not robots or the student
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -359,6 +359,10 @@ func bodyParts(contentType, encoding string, body io.Reader) (plain, html string
 	return "", ""
 }
 
+// notFirms are the classes of mail that no firm sends: the student's own,
+// bounces, LinkedIn and the placement cell.
+var notFirms = []string{"sent", "bounce", "linkedin", "placecom"}
+
 // sorter is what sorting a mail needs from the profile and the store.
 type sorter struct {
 	rules  *mailRules
@@ -377,7 +381,7 @@ func (srt *sorter) ingest(raw string) store.Message {
 	known := len(firmHits(srt.firms, m.sender, "")) > 0 || slices.Contains(srt.people, address(m.sender))
 	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject,
 		Class: classify(srt.rules, srt.me, known, m.sender, m.subject, m.body)}
-	if !slices.Contains([]string{"sent", "bounce", "linkedin", "placecom"}, msg.Class) {
+	if !slices.Contains(notFirms, msg.Class) {
 		msg.Firm = firmOf(srt.firms, m.sender, m.subject)
 	}
 	if r := []rune(m.body); len(r) > 300 {

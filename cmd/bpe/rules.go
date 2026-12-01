@@ -113,8 +113,9 @@ func address(sender string) string {
 const bodyHead, bodyFoot = 1000, 500 // judgement phrases sit near a mail's start; "unsubscribe" sits in its footer
 
 // classify sorts one mail into its class. It is pure: me are the
-// student's own addresses, and known says the sender is a firm already in
-// the store, which no noise rule ever drops (a mis-sort lands in pending).
+// student's own addresses, and known says the sender is a firm or person
+// already in the store, which no noise rule ever drops (a mis-sort lands
+// in pending).
 func classify(r *mailRules, me []string, known bool, sender, subject, body string) string {
 	s := strings.ToLower(sender)
 	subject = strings.ReplaceAll(subject, "’", "'")
@@ -300,11 +301,11 @@ func when(text string, sent time.Time, loc *time.Location) string {
 		if h > 23 || mi > 59 {
 			continue
 		}
-		at := time.Date(y, mm.Month(), d, h, mi, 0, 0, loc) // wall time, even on a clock-change day
+		zone := loc
 		if z := zoneRe.FindStringSubmatch(rest[len(t[0]):]); z != nil {
-			at = time.Date(y, mm.Month(), d, h, mi, 0, 0, time.FixedZone(z[1], zones[z[1]]*60)).In(loc)
+			zone = time.FixedZone(z[1], zones[z[1]]*60)
 		}
-		return at.Format("2006-01-02T15:04")
+		return time.Date(y, mm.Month(), d, h, mi, 0, 0, zone).In(loc).Format("2006-01-02T15:04") // wall time, even on a clock-change day
 	}
 	return first
 }

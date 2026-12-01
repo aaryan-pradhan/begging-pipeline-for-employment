@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE TABLE IF NOT EXISTS mailboxes (
-  account TEXT PRIMARY KEY,
+  account TEXT PRIMARY KEY,  -- the address, as in messages
   uidvalidity TEXT NOT NULL,
   last_uid INTEGER NOT NULL DEFAULT 0
 );

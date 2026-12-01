@@ -17,8 +17,7 @@ import (
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
-// world is everything bpe touches outside itself. The network joins it
-// with the tickets that first need it.
+// world is everything bpe touches outside itself.
 type world struct {
 	Profile     string // the profile folder: profile/ under the project folder
 	Now         func() time.Time

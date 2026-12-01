@@ -63,25 +63,25 @@ type Message struct {
 	Thread, MessageID, InReplyTo, Sender, Subject, Snippet, Date, Class, Firm, Start string
 }
 
-// Mailbox is what the database remembers of an account's mailbox: its
+// Mailbox is what the database remembers of one address's mailbox: its
 // UIDVALIDITY ("" before the first poll) and the highest UID stored.
-func Mailbox(path, account string) (validity string, lastUID int, err error) {
+func Mailbox(path, address string) (validity string, lastUID int, err error) {
 	db, err := open(path)
 	if err != nil {
 		return "", 0, err
 	}
 	defer db.Close()
-	err = db.QueryRow("SELECT uidvalidity, last_uid FROM mailboxes WHERE account = ?", account).Scan(&validity, &lastUID)
+	err = db.QueryRow("SELECT uidvalidity, last_uid FROM mailboxes WHERE account = ?", address).Scan(&validity, &lastUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return validity, lastUID, err
 }
 
-// AddMessages stores one batch of an account's mail and its mailbox's
+// AddMessages stores one batch of one address's mail and its mailbox's
 // UIDVALIDITY, advancing its last UID, all or nothing. A message already
 // stored is re-sorted unless it was handled. It returns how many were new.
-func AddMessages(path, account, validity string, ms []Message) (int, error) {
+func AddMessages(path, address, validity string, ms []Message) (int, error) {
 	db, err := open(path)
 	if err != nil {
 		return 0, err
@@ -101,7 +101,7 @@ func AddMessages(path, account, validity string, ms []Message) (int, error) {
 	last, added := 0, 0
 	for _, m := range ms {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO messages (account, uid, thread_id, message_id, in_reply_to, sender, subject, snippet, date, class, firm, start)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account, m.UID, null(m.Thread), null(m.MessageID), null(m.InReplyTo),
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, address, m.UID, null(m.Thread), null(m.MessageID), null(m.InReplyTo),
 			null(m.Sender), null(m.Subject), null(m.Snippet), null(m.Date), m.Class, null(m.Firm), null(m.Start))
 		if err != nil {
 			return 0, err
@@ -109,14 +109,14 @@ func AddMessages(path, account, validity string, ms []Message) (int, error) {
 		if n, _ := res.RowsAffected(); n > 0 {
 			added++
 		} else if _, err := tx.Exec("UPDATE messages SET class = ?, firm = ?, start = ? WHERE account = ? AND uid = ? AND handled = 0",
-			m.Class, null(m.Firm), null(m.Start), account, m.UID); err != nil {
+			m.Class, null(m.Firm), null(m.Start), address, m.UID); err != nil {
 			return 0, err
 		}
 		last = max(last, m.UID)
 	}
 	if _, err := tx.Exec(`INSERT INTO mailboxes (account, uidvalidity, last_uid) VALUES (?, ?, ?)
 		ON CONFLICT (account) DO UPDATE SET uidvalidity = excluded.uidvalidity, last_uid = max(last_uid, excluded.last_uid)`,
-		account, validity, last); err != nil {
+		address, validity, last); err != nil {
 		return 0, err
 	}
 	return added, tx.Commit()
@@ -125,23 +125,23 @@ func AddMessages(path, account, validity string, ms []Message) (int, error) {
 // Firms is every firm logged in applications, one spelling per firm
 // whatever its case.
 func Firms(path string) ([]string, error) {
-	return column(path, "SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
+	return textColumn(path, "SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
 }
 
-// Senders is the From line of every stored mail that was not noise, a
-// bounce or the student's own: the people already in the store.
-func Senders(path string) ([]string, error) {
-	return column(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN ('noise', 'bounce', 'sent')")
+// Senders is the From line of every stored mail whose class is none of
+// skip.
+func Senders(path string, skip ...string) ([]string, error) {
+	return textColumn(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN (?"+strings.Repeat(", ?", len(skip)-1)+")", skip...)
 }
 
-// column runs a query that yields one text column.
-func column(path, query string) ([]string, error) {
+// textColumn runs a query that yields one text column.
+func textColumn(path, query string, args ...string) ([]string, error) {
 	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query(query)
+	rows, err := db.Query(query, anys(args)...)
 	if err != nil {
 		return nil, err
 	}
@@ -155,4 +155,12 @@ func column(path, query string) ([]string, error) {
 		out = append(out, v.String)
 	}
 	return out, rows.Err()
+}
+
+func anys(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
 }
