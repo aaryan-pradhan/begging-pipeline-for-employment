@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +78,7 @@ func TestCheckFailsOnAnUnformattedFile(t *testing.T) {
 		}
 	}
 	out, code := bpe(w, "check")
-	if !strings.HasPrefix(out, "error: gofmt: x.go needs formatting") || code != 1 {
+	if !strings.Contains(out, "error: gofmt: x.go needs formatting\n") || code != 1 {
 		t.Fatalf("got %q (exit %d), want a gofmt error naming x.go (exit 1)", out, code)
 	}
 }
@@ -91,5 +93,290 @@ func TestOnlyProgressAndClosedCarryANote(t *testing.T) {
 		if strings.HasPrefix(out, "added: ") != c.ok || (code == 0) != c.ok {
 			t.Errorf("status %q: got %q (exit %d), want accepted=%v", c.status, out, code, c.ok)
 		}
+	}
+}
+
+// exampleWorld is fakeWorld with a copy of the committed example profile
+// (Asha Rao, a made-up student) as its profile folder, inside a throwaway
+// project folder holding one tiny Go package for check's Go checks.
+func exampleWorld(t *testing.T) world {
+	w := fakeWorld(t)
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
+	if err := os.CopyFS(w.Profile, os.DirFS("../../example-profile")); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x.go": "package x\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") // a fake: "pdftotext -layout in out" writes "text of in"
+	if err := os.WriteFile(w.Pdftotext, []byte("#!/bin/sh\necho \"text of $2\" > \"$3\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// write puts text into a file under the profile folder.
+func write(t *testing.T, w world, name, text string) {
+	if err := os.WriteFile(filepath.Join(w.Profile, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetPrintsOneField(t *testing.T) {
+	w := exampleWorld(t)
+	for field, want := range map[string]string{"name": "Asha Rao", "emails.offcampus": "asha.rao@example.com", "dob": "2004-03-14"} {
+		if out, code := bpe(w, "get", field); out != want+"\n" || code != 0 {
+			t.Errorf("get %s: got %q (exit %d), want %q (exit 0)", field, out, code, want)
+		}
+	}
+}
+
+func TestGetUnknownOrEmptyFieldIsAnError(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "details.toml", "name = \"\"\ncity = 'Pune' # home\n[emails]\noffcampus = \"a@example.com\"\n")
+	for field, want := range map[string]string{
+		"name":   "error: name is empty in details.toml\n",
+		"pet":    "error: no field pet in details.toml\n",
+		"emails": "error: no field emails in details.toml\n",
+	} {
+		if out, code := bpe(w, "get", field); out != want || code != 1 {
+			t.Errorf("get %s: got %q (exit %d), want %q (exit 1)", field, out, code, want)
+		}
+	}
+	if out, _ := bpe(w, "get", "city"); out != "Pune\n" {
+		t.Errorf("get city: got %q, want %q", out, "Pune\n")
+	}
+}
+
+func TestAnswerPrintsTheSingleBestSavedAnswer(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "# Saved answers\n\n- Notice period in days for an internship: 0\n- Notice period: Immediately\n- Relocation: Yes\n")
+	if out, code := bpe(w, "answer", "Notice"); out != "- Notice period: Immediately\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want the closest wording (exit 0)", out, code)
+	}
+	if out, code := bpe(w, "answer", "pet name"); out != "error: no answer for pet name\n" || code != 1 {
+		t.Fatalf("got %q (exit %d), want no answer (exit 1)", out, code)
+	}
+}
+
+func TestAnswerAddSavesAndReplacesInThePlainFile(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "# Saved answers\n\n- Notice period: Immediately\n- Relocation: Yes")
+	if out, code := bpe(w, "answer", "add", "Top projects", "1. A\n\n  2. B"); out != "answer: Top projects\n" || code != 0 {
+		t.Fatalf("add: got %q (exit %d)", out, code)
+	}
+	if out, code := bpe(w, "answer", "add", "notice PERIOD", "Two weeks"); out != "answer: notice PERIOD\n" || code != 0 {
+		t.Fatalf("replace: got %q (exit %d)", out, code)
+	}
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "answers.md"))
+	if want := "# Saved answers\n\n- notice PERIOD: Two weeks\n- Relocation: Yes\n- Top projects: 1. A 2. B\n"; string(b) != want {
+		t.Fatalf("answers.md is %q, want %q", b, want)
+	}
+	if out, code := bpe(w, "answer", "add", "Notice: in days", "14"); out != "error: a question can't contain \": \"\n" || code != 1 {
+		t.Fatalf("colon: got %q (exit %d)", out, code)
+	}
+}
+
+func TestAnswerMapNeedsHalfCoverageAndPrefersTheClosestWording(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "- Notice period: Immediately\n- Notice period in days: 30\n- Do you have a valid passport: Yes\n")
+	out, code := bpe(w, "answer-map", "What is your notice period?", "Notice period (days)", "Passport", "Days", "Current employer")
+	want := `{"Current employer":null,"Days":null,"Notice period (days)":"30","Passport":"Yes","What is your notice period?":"Immediately"}` + "\n"
+	if out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+}
+
+func TestSetupExtractsEachCVBesideItsPDF(t *testing.T) {
+	w := exampleWorld(t)
+	out, code := bpe(w, "setup")
+	if want := "extracted: cv/CV_Quant.txt\nextracted: cv/CV_Software.txt\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "cv", "CV_Quant.txt"))
+	if want := "text of " + filepath.Join(w.Profile, "cv", "CV_Quant.pdf") + "\n"; string(b) != want {
+		t.Fatalf("CV_Quant.txt is %q, want %q", b, want)
+	}
+}
+
+func TestSetupWithoutPdftotextSaysHowToInstallIt(t *testing.T) {
+	w := exampleWorld(t)
+	w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext")
+	out, code := bpe(w, "setup")
+	if want := noPdftotextLine + "\n"; out != want || code != 1 {
+		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
+
+func TestCheckPassesOnACopyOfTheExampleProfileAfterSetup(t *testing.T) {
+	w := exampleWorld(t)
+	bpe(w, "setup")
+	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
+		t.Fatalf("got %q (exit %d), want ok (exit 0)", out, code)
+	}
+}
+
+func TestCheckSaysWhatIsMissingFromTheSetup(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spoil func(t *testing.T, w *world)
+		want  string
+	}{
+		{"no profile", func(t *testing.T, w *world) { os.RemoveAll(w.Profile) },
+			"error: no profile/ folder; copy example-profile/ to profile/ and fill it in"},
+		{"missing file", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "stories.md")) },
+			"error: profile/stories.md is missing; copy it from example-profile/ and fill it in"},
+		{"missing field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name = \"Asha Rao\"\n") },
+			"error: details.toml: phone is missing"},
+		{"unreadable details", func(t *testing.T, w *world) { write(t, *w, "details.toml", "name Asha Rao\n") },
+			`error: details.toml line 1: want field = "value"`},
+		{"unreadable details.toml", func(t *testing.T, w *world) { os.Chmod(filepath.Join(w.Profile, "details.toml"), 0) },
+			"error: details.toml can't be read: open " + "PROFILE/details.toml: permission denied"},
+		{"CV changed after setup", func(t *testing.T, w *world) {
+			os.Chtimes(filepath.Join(w.Profile, "cv", "CV_Quant.txt"), time.Time{}, time.Now().Add(-time.Hour))
+		}, "error: cv/CV_Quant.pdf changed since its text was extracted; run bpe setup"},
+		{"unreadable answers.md", func(t *testing.T, w *world) { os.Chmod(filepath.Join(w.Profile, "answers.md"), 0) },
+			"error: answers.md can't be read: open PROFILE/answers.md: permission denied"},
+		{"empty secret", func(t *testing.T, w *world) {
+			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_CAMPUS=\"\"\nMAIL_PASSWORD_PLACEMENT=x\n")
+		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is empty"},
+		{"empty field", func(t *testing.T, w *world) { write(t, *w, "details.toml", "roll = \"\"\n") },
+			"error: details.toml: roll is empty"},
+		{"no CVs", func(t *testing.T, w *world) { os.RemoveAll(filepath.Join(w.Profile, "cv")) },
+			"error: no CV PDFs in profile/cv/"},
+		{"CV without text", func(t *testing.T, w *world) { os.Remove(filepath.Join(w.Profile, "cv", "CV_Quant.txt")) },
+			"error: cv/CV_Quant.pdf has no extracted text; run bpe setup"},
+		{"secret in details.toml, not secrets.env", func(t *testing.T, w *world) {
+			b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+			write(t, *w, "details.toml", string(b)+"MAIL_PASSWORD_CAMPUS = \"example-app-password\"\n")
+			write(t, *w, "secrets.env", "MAIL_PASSWORD_OFFCAMPUS=x\nMAIL_PASSWORD_PLACEMENT=x\n")
+		}, "error: secrets.env: MAIL_PASSWORD_CAMPUS is missing"},
+		{"no pdftotext", func(t *testing.T, w *world) { w.Pdftotext = filepath.Join(t.TempDir(), "pdftotext") }, noPdftotextLine},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := exampleWorld(t)
+			bpe(w, "setup")
+			c.spoil(t, &w)
+			out, code := bpe(w, "check")
+			c.want = strings.ReplaceAll(c.want, "PROFILE", w.Profile)
+			if !strings.Contains("\n"+out, "\n"+c.want+"\n") || code != 1 {
+				t.Fatalf("got %q (exit %d), want a line %q (exit 1)", out, code, c.want)
+			}
+		})
+	}
+}
+
+const noPdftotextLine = "error: pdftotext is missing; install it with brew install poppler (macOS) or sudo apt install poppler-utils (Linux)"
+
+func TestAnswerMapKeepsSymbolsReadable(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "answers.md", "- R&D experience: Yes, <1 year\n")
+	if out, _ := bpe(w, "answer-map", "R&D experience"); out != `{"R&D experience":"Yes, <1 year"}`+"\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestAnswerAddWithoutItsArgumentsPrintsUsage(t *testing.T) {
+	w := exampleWorld(t)
+	if out, code := bpe(w, "answer", "add"); !strings.HasPrefix(out, "usage:") || code != 2 {
+		t.Fatalf("got %q (exit %d), want usage (exit 2)", out, code)
+	}
+}
+
+func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
+	w := exampleWorld(t)
+	b, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+	write(t, w, "details.toml", strings.Replace(string(b), "[emails]", "[emails] # my three accounts", 1))
+	bpe(w, "setup")
+	write(t, w, "secrets.env", "export MAIL_PASSWORD_OFFCAMPUS='x'\nMAIL_PASSWORD_CAMPUS=\"x\"\nMAIL_PASSWORD_PLACEMENT=x\n")
+	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.edu\n" {
+		t.Fatalf("get: got %q", out)
+	}
+	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
+		t.Fatalf("check: got %q (exit %d), want ok", out, code)
+	}
+}
+
+func TestSetupTakesUpperCasePDFsAndSkipsOtherFiles(t *testing.T) {
+	w := exampleWorld(t)
+	cv := filepath.Join(w.Profile, "cv")
+	os.Remove(filepath.Join(cv, "CV_Software.pdf"))
+	os.Rename(filepath.Join(cv, "CV_Quant.pdf"), filepath.Join(cv, "CV_Quant.PDF"))
+	os.WriteFile(filepath.Join(cv, "._CV_Quant.pdf"), []byte("macOS metadata"), 0o644)
+	os.Mkdir(filepath.Join(cv, "old.pdf"), 0o755)
+	os.Symlink(filepath.Join(cv, "CV_Quant.PDF"), filepath.Join(cv, "CV_Linked.pdf"))
+	if out, _ := bpe(w, "setup"); out != "extracted: cv/CV_Linked.txt\nextracted: cv/CV_Quant.txt\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestFailedSetupLeavesNoOldTextBehind(t *testing.T) {
+	w := exampleWorld(t)
+	bpe(w, "setup")
+	w.Pdftotext = "false"
+	bpe(w, "setup")
+	if _, err := os.Stat(filepath.Join(w.Profile, "cv", "CV_Quant.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old CV text kept after a failed setup: %v", err)
+	}
+}
+
+func TestAnswerAndAnswerAddEdgeCases(t *testing.T) {
+	w := exampleWorld(t)
+	if out, code := bpe(w, "answer", " "); out != "error: no answer for  \n" || code != 1 {
+		t.Fatalf("empty topic: got %q (exit %d)", out, code)
+	}
+	path := filepath.Join(w.Profile, "answers.md")
+	write(t, w, "answers.md", "")
+	os.Chmod(path, 0o600)
+	bpe(w, "answer", "add", "Q", "A")
+	if b, _ := os.ReadFile(path); string(b) != "- Q: A\n" {
+		t.Fatalf("answers.md is %q", b)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("answers.md mode is %v, want it kept at 0600", fi.Mode().Perm())
+	}
+	elsewhere := filepath.Join(t.TempDir(), "answers.md")
+	os.Rename(path, elsewhere)
+	os.Symlink(elsewhere, path)
+	bpe(w, "answer", "add", "Q2", "B")
+	if fi, _ := os.Lstat(path); fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("answers.md is no longer a symlink")
+	}
+	if b, _ := os.ReadFile(elsewhere); string(b) != "- Q: A\n- Q2: B\n" {
+		t.Fatalf("linked answers.md is %q", b)
+	}
+	for _, qa := range [][2]string{{"", "x"}, {"Notice period", " \n"}} {
+		if out, code := bpe(w, "answer", "add", qa[0], qa[1]); out != "error: a question and an answer are both needed\n" || code != 1 {
+			t.Fatalf("add %q: got %q (exit %d)", qa, out, code)
+		}
+	}
+}
+
+func TestGetReadsDetailsSavedWithAByteOrderMark(t *testing.T) {
+	w := exampleWorld(t)
+	write(t, w, "details.toml", "\ufeffname = \"Asha Rao\"\n")
+	if out, _ := bpe(w, "get", "name"); out != "Asha Rao\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestGetSaysWhenDetailsCantBeRead(t *testing.T) {
+	w := exampleWorld(t)
+	os.Chmod(filepath.Join(w.Profile, "details.toml"), 0)
+	if out, _ := bpe(w, "get", "name"); !strings.HasPrefix(out, "error: details.toml can't be read: ") {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestSetupClearsStaleTextForAPDFDatedInTheFuture(t *testing.T) {
+	w := exampleWorld(t)
+	pdf := filepath.Join(w.Profile, "cv", "CV_Quant.pdf")
+	os.Chtimes(pdf, time.Time{}, time.Now().Add(3*time.Hour)) // e.g. unzipped from a zone ahead
+	bpe(w, "setup")
+	if out, _ := bpe(w, "check"); strings.Contains(out, "changed since") {
+		t.Fatalf("setup didn't clear the stale-text error: %q", out)
 	}
 }

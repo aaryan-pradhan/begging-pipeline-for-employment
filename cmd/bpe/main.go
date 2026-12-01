@@ -19,17 +19,23 @@ import (
 // world is everything bpe touches outside itself. The network and the
 // mailbox join it with the tickets that first need them.
 type world struct {
-	Profile string // the profile folder: profile/ under the project folder
-	Now     func() time.Time
+	Profile   string // the profile folder: profile/ under the project folder
+	Now       func() time.Time
+	Pdftotext string // the pdftotext command that extracts CV text
 }
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now}))
+	os.Exit(run(os.Args[1:], os.Stdout, world{Profile: "profile", Now: time.Now, Pdftotext: "pdftotext"}))
 }
 
 const usage = `usage:
   bpe add applications <firm> <role> <city> <url> <cv> <status> [remarks]
-  bpe check   gofmt, go vet and all tests`
+  bpe get <field>   one field from profile/details.toml, e.g. emails.offcampus
+  bpe answer <topic>   the saved answer whose question best matches
+  bpe answer add <question> <answer>   save an answer, replacing one to the same question
+  bpe answer-map <label>...   JSON {label: answer|null}, for filling a form
+  bpe setup   extract each CV's text beside its PDF in profile/cv/
+  bpe check   what is missing from the setup, then gofmt, go vet and all tests`
 
 // run executes one command and returns its exit code: 1 when the output
 // starts with "error", 2 for an unknown command.
@@ -38,8 +44,18 @@ func run(args []string, out io.Writer, w world) int {
 	switch {
 	case len(args) >= 8 && len(args) <= 9 && args[0] == "add" && args[1] == "applications":
 		msg = withDB(w, func(db *sql.DB) string { return addApplication(db, w.Now(), args[2:]) })
+	case len(args) == 2 && args[0] == "get":
+		msg = get(w.Profile, args[1])
+	case len(args) == 4 && args[0] == "answer" && args[1] == "add":
+		msg = addAnswer(w.Profile, args[2], args[3])
+	case len(args) >= 2 && args[0] == "answer-map":
+		msg = answerMap(w.Profile, args[1:])
+	case len(args) == 2 && args[0] == "answer" && args[1] != "add":
+		msg = answer(w.Profile, args[1])
+	case len(args) == 1 && args[0] == "setup":
+		msg = setup(w)
 	case len(args) == 1 && args[0] == "check":
-		msg = check(filepath.Dir(w.Profile))
+		msg = check(w)
 	default:
 		fmt.Fprintln(out, usage)
 		return 2
@@ -93,10 +109,11 @@ func addApplication(db *sql.DB, now time.Time, args []string) string {
 	return "added: " + strings.Join(f, " | ")
 }
 
-// check runs the contributor checks in the project folder: gofmt, go vet
-// and all tests. It prints one error line per failure, or "ok".
-func check(dir string) string {
-	var fails []string
+// check checks the student's setup, then runs the contributor checks in
+// the project folder: gofmt, go vet and all tests. It prints one error
+// line per failure, or "ok".
+func check(w world) string {
+	dir, fails := filepath.Dir(w.Profile), setupProblems(w)
 	sh := func(name string, args ...string) (string, bool) {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir
