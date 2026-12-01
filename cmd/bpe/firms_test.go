@@ -215,3 +215,26 @@ func TestFirmListsRefuseAnUnknownSection(t *testing.T) {
 		t.Fatalf("got %q (exit %d), want an unknown-section error (exit 1)", out, code)
 	}
 }
+
+func TestFirmListsRefuseAliasesThatNameNoFirm(t *testing.T) {
+	w := firmsWorld(t)
+	for aliases, want := range map[string]string{
+		"- ECap: Example Capital\n- Example Capital: ECap\n": "error: firms.md: the aliases of ECap go round in a loop\n",
+		"- : Example Capital\n":                              "error: firms.md: alias \": Example Capital\" names no firm\n",
+		"- Pvt Ltd: Example Capital\n":                       "error: firms.md: alias \"Pvt Ltd: Example Capital\" names no firm\n",
+	} {
+		write(t, w, "firms.md", "## closed\n- Example Capital: done\n## aliases\n"+aliases)
+		if out, code := bpe(w, "firm", "ECap"); out != want || code != 1 {
+			t.Errorf("aliases %q: got %q (exit %d), want %q (exit 1)", aliases, out, code, want)
+		}
+	}
+}
+
+func TestFirmRefusesANameWithNoWords(t *testing.T) {
+	w := firmsWorld(t)
+	for _, name := range []string{"", "Pvt. Ltd."} {
+		if out, code := bpe(w, "firm", name); out != "error: name a firm, like bpe firm \"Example Capital\"\n" || code != 1 {
+			t.Errorf("bpe firm %q: got %q (exit %d), want a name error (exit 1)", name, out, code)
+		}
+	}
+}

@@ -132,7 +132,15 @@ func loadFirmSets(w world) (firmSets, error) {
 		s.lists[section] = append(s.lists[section], listed{strings.TrimSpace(name), strings.TrimSpace(why)})
 	}
 	for _, a := range s.lists["aliases"] { // raw words, so the order of the lines doesn't matter
+		if len(rawWords(a.name)) == 0 || len(rawWords(a.why)) == 0 {
+			return firmSets{}, fmt.Errorf("firms.md: alias %q names no firm", a.name+": "+a.why)
+		}
 		s.aliases[strings.Join(rawWords(a.name), "")] = rawWords(a.why)
+	}
+	for _, a := range s.lists["aliases"] {
+		if _, ok := s.aliases[strings.Join(s.words(a.name), "")]; ok { // still an alias after every hop
+			return firmSets{}, fmt.Errorf("firms.md: the aliases of %s go round in a loop", a.name)
+		}
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
 	if _, err := os.Stat(db); err != nil { // reading must not create it
@@ -191,6 +199,9 @@ func (s firmSets) state(name string) (string, string) {
 
 // firm prints one firm's state: bpe firm <name>.
 func firm(w world, name string) string {
+	if len(rawWords(name)) == 0 {
+		return "error: name a firm, like bpe firm \"Example Capital\""
+	}
 	s, err := loadFirmSets(w)
 	if err != nil {
 		return "error: " + err.Error()
