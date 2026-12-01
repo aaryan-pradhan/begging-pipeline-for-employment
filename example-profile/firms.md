@@ -20,3 +20,10 @@ Firms with their own route: only that route.
 ## aliases
 Other names for one firm: `- Other name: Name`.
 - ECap: Example Capital
+
+## last year
+Firms that came on campus last year, one role per line: `- Name: role`.
+Until placement_day in details.toml they are connect-only, unless they
+came only for hardware or core roles.
+- Globex: Software Engineer
+- Globex: Physical Design Engineer

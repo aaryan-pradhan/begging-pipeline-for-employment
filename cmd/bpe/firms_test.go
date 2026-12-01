@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // firmsWorld is fakeWorld with a firm lists file of made-up firms.
@@ -31,7 +32,14 @@ Prose above the first section is fine.
 ## aliases
 - JPMC: JP Morgan Chase
 - J P Morgan: JP Morgan Chase
+
+## last year
+- Futures First: Trainee Trader
+- Futures First: Physical Design Engineer
+- Astera Labs: Physical Design Engineer
+- Astera Labs: VLSI Intern
 `)
+	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\nplacement_day = \"2026-12-01\"\n")
 	return w
 }
 
@@ -112,6 +120,24 @@ func TestCampusAndRejectionsRankBetweenTheLists(t *testing.T) {
 	firmIs(t, w, "Fabrikam", "campus: campus application: Analyst")
 	firmIs(t, w, "Tailspin", "closed: off-campus closed:rejected by mail")
 	firmIs(t, w, "Wingtip", "C: never on campus") // an off-campus application alone isn't campus
+}
+
+func TestLastYearFirmsAreProtectedUntilThePlacementDay(t *testing.T) {
+	w := firmsWorld(t)
+	firmIs(t, w, "Astera Labs", "C: came last year for hardware/core roles only")
+	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 29, 0, 0, time.UTC) } // 23:59 on 30 Nov in Kolkata
+	firmIs(t, w, "Futures First", "protected: came last year; connect only until 2026-12-01")
+	w.Now = func() time.Time { return time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC) } // midnight on 1 Dec in Kolkata
+	firmIs(t, w, "Futures First", "C: came last year, not on campus by 2026-12-01")
+	firmIs(t, w, "Zenith Foods", "C: never on campus")
+}
+
+func TestFirmNeedsAPlacementDay(t *testing.T) {
+	w := firmsWorld(t)
+	write(t, w, "details.toml", "timezone = \"Asia/Kolkata\"\n")
+	if out, code := bpe(w, "firm", "Astera Labs"); out != "error: details.toml: placement_day must be a date like 2026-12-01\n" || code != 1 {
+		t.Fatalf("got %q (exit %d), want a placement_day error (exit 1)", out, code)
+	}
 }
 
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {

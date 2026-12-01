@@ -298,7 +298,7 @@ func setup(w world) string {
 // required are the details.toml fields every student fills in, and
 // secretKeys the secrets.env keys: one mail app password per account.
 var (
-	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "mail_since", "emails.offcampus", "emails.campus", "emails.placement"}
+	required   = []string{"name", "phone", "dob", "cgpa", "degree", "roll", "college", "city", "timezone", "mail_since", "placement_day", "emails.offcampus", "emails.campus", "emails.placement"}
 	secretKeys = []string{"MAIL_PASSWORD_OFFCAMPUS", "MAIL_PASSWORD_CAMPUS", "MAIL_PASSWORD_PLACEMENT"}
 )
 

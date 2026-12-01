@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
@@ -19,7 +21,13 @@ type listed struct{ name, why string }
 type firmSets struct {
 	lists   map[string][]listed // "special", "closed", "campus", "B": profile/firms.md, then the store's applications
 	aliases map[string][]string // an alias's key -> the words of the name it stands for
+	today   string              // the date in the student's time zone, and the first placement day
+	day     string
 }
+
+// hardware matches a hardware or core role: a last-year firm that came only
+// for those has no claim on a software student.
+var hardware = regexp.MustCompile(`(?i)vlsi|fpga|asic|rtl|dft|physical design|design verif|analog|silicon|ic design|hardware|electrical|electronic|embedded|firmware|semiconductor|mining|civil|structur`)
 
 var (
 	notFirmChar   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
@@ -65,20 +73,33 @@ func (s firmSets) same(a, b string) bool {
 func (s firmSets) key(name string) string { return strings.Join(s.words(name), "") }
 
 // firmSections maps each firms.md section heading to its list.
-var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "special", "aliases": "aliases"}
+var firmSections = map[string]string{"closed": "closed", "b": "B", "special": "special", "aliases": "aliases", "last year": "last"}
 
-// loadFirmSets reads the firm lists file and the store's applications.
+// loadFirmSets reads the firm lists file, the placement day and the
+// store's applications.
 func loadFirmSets(w world) (firmSets, error) {
+	d, err := details(w.Profile)
+	if err != nil {
+		return firmSets{}, err
+	}
+	if _, err := time.Parse(time.DateOnly, d["placement_day"]); err != nil {
+		return firmSets{}, errors.New("details.toml: placement_day must be a date like 2026-12-01")
+	}
+	loc, err := time.LoadLocation(d["timezone"])
+	if err != nil {
+		return firmSets{}, errors.New("details.toml: timezone must be a zone like Asia/Kolkata")
+	}
 	b, err := readProfileFile(w.Profile, "firms.md")
 	if err != nil {
 		return firmSets{}, err
 	}
-	s, section := firmSets{lists: map[string][]listed{}, aliases: map[string][]string{}}, ""
+	s := firmSets{lists: map[string][]listed{}, aliases: map[string][]string{}, today: w.Now().In(loc).Format(time.DateOnly), day: d["placement_day"]}
+	section := ""
 	for i, line := range strings.Split(strings.TrimPrefix(string(b), "\ufeff"), "\n") {
 		line = strings.TrimSpace(line)
 		if h, ok := strings.CutPrefix(line, "## "); ok {
 			if section, ok = firmSections[strings.ToLower(strings.TrimSpace(h))]; !ok {
-				return firmSets{}, fmt.Errorf("firms.md line %d: unknown section %q; want closed, B, special or aliases", i+1, line)
+				return firmSets{}, fmt.Errorf("firms.md line %d: unknown section %q; want closed, B, special, aliases or last year", i+1, line)
 			}
 			continue
 		}
@@ -125,7 +146,21 @@ func (s firmSets) state(name string) (string, string) {
 			}
 		}
 	}
-	return "C", "never on campus"
+	var roles []string
+	for _, f := range s.lists["last"] {
+		if s.same(f.name, name) {
+			roles = append(roles, f.why)
+		}
+	}
+	switch {
+	case len(roles) == 0:
+		return "C", "never on campus"
+	case !slices.ContainsFunc(roles, func(r string) bool { return !hardware.MatchString(r) }):
+		return "C", "came last year for hardware/core roles only"
+	case s.today < s.day:
+		return "protected", "came last year; connect only until " + s.day
+	}
+	return "C", "came last year, not on campus by " + s.day
 }
 
 // firm prints one firm's state: bpe firm <name>.
