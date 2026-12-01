@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeWorld is a fresh profile folder and a clock stopped at 2026-01-15.
+func fakeWorld(t *testing.T) world {
+	return world{Profile: t.TempDir(), Now: func() time.Time { return time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC) }}
+}
+
+// bpe runs one command the way a user would and returns what it printed and its exit code.
+func bpe(w world, args ...string) (string, int) {
+	var out bytes.Buffer
+	code := run(args, &out, w)
+	return out.String(), code
+}
+
+func TestAddApplicationPrintsTheRow(t *testing.T) {
+	w := fakeWorld(t)
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted", "cold")
+	if want := "added: 2026-01-15 | Acme | SDE | Pune | https://jobs.example.com/1 | CV_Software | submitted | cold\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+}
+
+func TestSecondApplyToTheSameRoleIsRefused(t *testing.T) {
+	w := fakeWorld(t)
+	bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	out, code := bpe(w, "add", "applications", "acme", "QR", "Pune", "https://jobs.example.com/1", "CV_Quant", "submitted")
+	if want := "already logged: acme https://jobs.example.com/1\n"; out != want || code != 0 {
+		t.Fatalf("got %q (exit %d), want %q (exit 0)", out, code, want)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(w.Profile, "bpe.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM applications").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("applications rows = %d (%v), want 1", n, err)
+	}
+}
+
+func TestUnknownStatusIsAnError(t *testing.T) {
+	w := fakeWorld(t)
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/2", "CV_Software", "done")
+	if !strings.HasPrefix(out, "error: ") || code != 1 {
+		t.Fatalf("got %q (exit %d), want an error line (exit 1)", out, code)
+	}
+}
+
+func TestMissingProfileFolderSaysWhereToRun(t *testing.T) {
+	w := fakeWorld(t)
+	w.Profile = filepath.Join(w.Profile, "profile")
+	out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", "https://jobs.example.com/1", "CV_Software", "submitted")
+	if want := "error: no profile/ folder here; run bpe from the project folder\n"; out != want || code != 1 {
+		t.Fatalf("got %q (exit %d), want %q (exit 1)", out, code, want)
+	}
+}
+
+func TestCheckFailsOnAnUnformattedFile(t *testing.T) {
+	w := fakeWorld(t)
+	dir := t.TempDir() // a throwaway project folder
+	w.Profile = filepath.Join(dir, "profile")
+	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.22\n", "x.go": "package x\nfunc F(){}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := bpe(w, "check")
+	if !strings.HasPrefix(out, "error: gofmt: x.go needs formatting") || code != 1 {
+		t.Fatalf("got %q (exit %d), want a gofmt error naming x.go (exit 1)", out, code)
+	}
+}
+
+func TestOnlyProgressAndClosedCarryANote(t *testing.T) {
+	w := fakeWorld(t)
+	for i, c := range []struct {
+		status string
+		ok     bool
+	}{{"progress:told", true}, {"closed:rejected", true}, {"progress", false}, {"closed:", false}, {"offer:yay", false}, {"submitted:x", false}} {
+		out, code := bpe(w, "add", "applications", "Acme", "SDE", "Pune", fmt.Sprintf("https://jobs.example.com/%d", i), "CV_Software", c.status)
+		if strings.HasPrefix(out, "added: ") != c.ok || (code == 0) != c.ok {
+			t.Errorf("status %q: got %q (exit %d), want accepted=%v", c.status, out, code, c.ok)
+		}
+	}
+}
