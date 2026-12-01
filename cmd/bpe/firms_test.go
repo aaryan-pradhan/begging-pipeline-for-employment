@@ -17,12 +17,14 @@ Prose above the first section is fine.
 
 ## B
 - Graviton: big HFT, branch-restricted
+- JP Morgan Chase: quant role branch-restricted
 
 ## special
 - Squarepoint: a friend refers me; no other route
 
 ## aliases
 - JPMC: JP Morgan Chase
+- J P Morgan: JP Morgan Chase
 `)
 	return w
 }
@@ -40,6 +42,15 @@ func TestFirmListsGiveStateAndReason(t *testing.T) {
 	firmIs(t, w, "Example Capital", "closed: rejected twice off-campus")
 	firmIs(t, w, "Graviton", "B: big HFT, branch-restricted")
 	firmIs(t, w, "Squarepoint", "special: a friend refers me; no other route")
+}
+
+func TestOneFirmWrittenManyWaysIsOneFirm(t *testing.T) {
+	w := firmsWorld(t)
+	for _, name := range []string{"JPMC", "J P Morgan", "JP MorganChase", "JPMorgan Chase", "jp morgan chase"} {
+		firmIs(t, w, name, "B: quant role branch-restricted")
+	}
+	firmIs(t, w, "Example Capital Pvt. Ltd.", "closed: rejected twice off-campus")
+	firmIs(t, w, "The Graviton Group", "B: big HFT, branch-restricted")
 }
 
 func TestFirmListsRefuseAnUnknownSection(t *testing.T) {
