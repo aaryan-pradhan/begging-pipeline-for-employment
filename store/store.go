@@ -15,7 +15,8 @@ import (
 var schema string
 
 // Application is one logged application. Note is empty unless the status
-// carries one after a ':'. Channel is "campus" or "off".
+// carries one after a ':'. Channel is "campus" or "off"; AddApplication
+// always writes "off".
 type Application struct {
 	Date, Firm, Role, City, URL, CV, Status, Note, Remarks, Channel string
 }

@@ -14,10 +14,15 @@ import (
 	"github.com/aaryan-pradhan/begging-pipeline-for-employment/store"
 )
 
-// firmStates are a firm's states, in order of precedence.
-var firmStates = []string{"special", "closed", "campus", "B", "protected", "C"}
+// firmStates are a firm's states, in order of precedence. listStates are
+// the ones a list decides; the rest come from last year's list.
+var (
+	firmStates = []string{"special", "closed", "campus", "B", "protected", "C"}
+	listStates = firmStates[:4:4] // full slice, so an append copies
+)
 
-// listed is one firm the student wrote down, with why.
+// listed is one line of a list: a firm and why. In "last" why is a role,
+// and in "aliases" it is the name the alias stands for.
 type listed struct{ name, why string }
 
 // firmSets is everything that decides a firm's state.
@@ -173,7 +178,7 @@ func loadFirmSets(w world) (firmSets, error) {
 
 // state is a firm's state and why.
 func (s firmSets) state(name string) (string, string) {
-	for _, st := range firmStates[:4] { // the states a list decides
+	for _, st := range listStates {
 		for _, f := range s.lists[st] {
 			if s.same(f.name, name) {
 				return st, f.why
@@ -214,14 +219,14 @@ func firm(w world, name string) string {
 // A firm known under several names is listed once, under its first.
 func firms(w world, state string) string {
 	if !slices.Contains(firmStates, state) {
-		return "error: no state " + state + "; want " + strings.Join(firmStates[:5], ", ") + " or C"
+		return "error: no state " + state + "; want " + strings.Join(firmStates[:len(firmStates)-1], ", ") + " or " + firmStates[len(firmStates)-1]
 	}
 	s, err := loadFirmSets(w)
 	if err != nil {
 		return "error: " + err.Error()
 	}
 	var known, in []string // ponytail: same() over every pair; index by first word if the lists grow to thousands
-	for _, l := range append(firmStates[:4:4], "last") {
+	for _, l := range append(listStates, "last") {
 		for _, f := range s.lists[l] {
 			if !slices.ContainsFunc(known, func(k string) bool { return s.same(k, f.name) }) {
 				known = append(known, f.name)
