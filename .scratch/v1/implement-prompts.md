@@ -129,7 +129,7 @@ Report:
 - Then tell me in a few lines: what landed, what the reviews found and fixed, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 05-mail-polling-classification
+- [x] 05-mail-polling-classification
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/05-mail-polling-classification.md
