@@ -639,6 +639,8 @@ func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
 // repository with everything committed, and git runs git there.
 func profileRepo(t *testing.T) (world, func(args ...string) string) {
 	w := exampleWorld(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull) // the developer's own hooks and signing stay out
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	git := func(args ...string) string { return gitIn(t, w.Profile, args...) }
 	git("init", "-q")
 	git("config", "user.name", "Asha Rao")
