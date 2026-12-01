@@ -72,6 +72,13 @@ func mailPoll(w world, args []string) string {
 	if srt.firms, err = store.Firms(db); err != nil {
 		return "error: " + err.Error()
 	}
+	senders, err := store.Senders(db)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	for _, from := range senders {
+		srt.people = append(srt.people, address(from))
+	}
 	for k, v := range d {
 		if strings.HasPrefix(k, "emails.") {
 			srt.me = append(srt.me, v)
@@ -340,11 +347,12 @@ func bodyParts(contentType, encoding string, body io.Reader) (plain, html string
 
 // sorter is what sorting a mail needs from the profile and the store.
 type sorter struct {
-	rules *mailRules
-	me    []string // the student's own addresses
-	firms []string // every logged firm
-	loc   *time.Location
-	now   time.Time // a mail without a date was sent now
+	rules  *mailRules
+	me     []string // the student's own addresses
+	firms  []string // every logged firm
+	people []string // the address of everyone who already wrote, not as noise
+	loc    *time.Location
+	now    time.Time // a mail without a date was sent now
 }
 
 // ingest reads one raw mail into a message, sorted, with the firm it is
@@ -352,7 +360,7 @@ type sorter struct {
 // no firm.
 func (srt *sorter) ingest(raw string) store.Message {
 	m := parseMail(raw)
-	known := len(firmHits(srt.firms, m.sender, "")) > 0
+	known := len(firmHits(srt.firms, m.sender, "")) > 0 || slices.Contains(srt.people, address(m.sender))
 	msg := store.Message{MessageID: m.messageID, InReplyTo: m.inReplyTo, Sender: m.sender, Subject: m.subject,
 		Class: classify(srt.rules, srt.me, known, m.sender, m.subject, m.body)}
 	if !slices.Contains([]string{"sent", "bounce", "linkedin", "placecom"}, msg.Class) {

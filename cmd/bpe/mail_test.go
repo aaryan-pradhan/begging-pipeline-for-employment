@@ -489,3 +489,16 @@ func TestPollWithNoAccountTakesEveryProfileAddress(t *testing.T) {
 		t.Fatalf("got %q: want the fourth [emails] address polled too", out)
 	}
 }
+
+func TestAPersonAlreadyInTheStoreIsNeverNoise(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 1, "2026-01-10", "Raj Iyer <raj@mail.example.net>", "Quick question", "Are you free for a call?")
+	bpe(w, "mail", "poll", "offcampus")
+	s.add(offcampus, 2, "2026-01-11", "Raj Iyer <RAJ@mail.example.net>", "Picks for you", "Read more. Unsubscribe.")
+	s.add(offcampus, 3, "2026-01-11", "Picks <picks@mail.example.net>", "Picks for you", "Read more. Unsubscribe.")
+	bpe(w, "mail", "poll", "offcampus")
+	if got := query(t, w, "SELECT uid, class FROM messages ORDER BY uid"); !slices.Equal(got, []string{"1 | human-asks", "2 | human-asks", "3 | noise"}) {
+		t.Fatalf("got %q: a sender who already wrote is never noise", got)
+	}
+}

@@ -125,23 +125,34 @@ func AddMessages(path, account, validity string, ms []Message) (int, error) {
 // Firms is every firm logged in applications, one spelling per firm
 // whatever its case.
 func Firms(path string) ([]string, error) {
+	return column(path, "SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
+}
+
+// Senders is the From line of every stored mail that was not noise, a
+// bounce or the student's own: the people already in the store.
+func Senders(path string) ([]string, error) {
+	return column(path, "SELECT DISTINCT sender FROM messages WHERE class NOT IN ('noise', 'bounce', 'sent')")
+}
+
+// column runs a query that yields one text column.
+func column(path, query string) ([]string, error) {
 	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query("SELECT min(firm) FROM applications GROUP BY firm COLLATE NOCASE")
+	rows, err := db.Query(query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var firms []string
+	var out []string
 	for rows.Next() {
-		var f string
-		if err := rows.Scan(&f); err != nil {
+		var v sql.NullString
+		if err := rows.Scan(&v); err != nil {
 			return nil, err
 		}
-		firms = append(firms, f)
+		out = append(out, v.String)
 	}
-	return firms, rows.Err()
+	return out, rows.Err()
 }
