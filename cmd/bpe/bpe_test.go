@@ -468,3 +468,28 @@ func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
 		t.Errorf("flagged the store or a clean file: %q", out)
 	}
 }
+
+func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"home.md":      "notes in /Users" + "/jane/apply\n",
+		"email.md":     "jane" + "@gmail.com\n",
+		"phone.md":     "+91 98765 " + "43210\n",
+		"app/db.go":    "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"app/clean.go": "package app\n\n// Mail goes to asha@example.com, never to a real inbox.\nconst Mail = \"asha@example.com\"\n",
+	})
+	out, _ := bpe(w, "check")
+	want := []string{
+		"error: home.md:1: absolute home path",
+		"error: email.md:1: real email address",
+		"error: phone.md:1: phone number",
+		"error: app/db.go:3: SQL outside the store",
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w+"\n") {
+			t.Errorf("missing %q in %q", w, out)
+		}
+	}
+	if strings.Contains(out, "clean.go") {
+		t.Errorf("flagged the clean file: %q", out)
+	}
+}
