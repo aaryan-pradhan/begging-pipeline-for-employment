@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -292,7 +293,7 @@ func TestDetailsAndSecretsTakeCommonHandEdits(t *testing.T) {
 	write(t, w, "details.toml", strings.Replace(string(b), "[emails]", "[emails] # my three accounts", 1))
 	bpe(w, "setup")
 	write(t, w, "secrets.env", "export MAIL_PASSWORD_OFFCAMPUS='x'\nMAIL_PASSWORD_CAMPUS=\"x\"\nMAIL_PASSWORD_PLACEMENT=x\n")
-	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.edu\n" {
+	if out, _ := bpe(w, "get", "emails.campus"); out != "asha.rao@college.example.org\n" {
 		t.Fatalf("get: got %q", out)
 	}
 	if out, code := bpe(w, "check"); out != "ok\n" || code != 0 {
@@ -378,5 +379,254 @@ func TestSetupClearsStaleTextForAPDFDatedInTheFuture(t *testing.T) {
 	bpe(w, "setup")
 	if out, _ := bpe(w, "check"); strings.Contains(out, "changed since") {
 		t.Fatalf("setup didn't clear the stale-text error: %q", out)
+	}
+}
+
+// gitTree is fakeWorld inside a throwaway project folder that is a git
+// repository tracking files, so check's guards have something to scan.
+func gitTree(t *testing.T, files map[string]string) world {
+	w := fakeWorld(t)
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
+	for name, text := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	return w
+}
+
+// The guard samples below are split across string concatenations so this
+// file itself doesn't trip the guards it tests.
+func TestCheckFailsOnAnAbsoluteHomePath(t *testing.T) {
+	for _, line := range []string{"see /Users" + "/jane/apply", "cd /home" + "/jane/x", "dir, _ := os.User" + "HomeDir()", "cat $" + "HOME/notes", "cp cv.pdf ~" + "/Desktop",
+		"dir := \"/Users" + "/jane\"", "cd /home" + "/jane", "os.Getenv(\"HOM" + "E\")", "u.Home" + "Dir + \"/cv\"", "C:\\Users" + "\\jane\\cv.pdf",
+		"c:/users" + "/jane/cv.pdf", "copy %USER" + "PROFILE%\\cv", "$env:USER" + "PROFILE"} {
+		w := gitTree(t, map[string]string{"notes.md": "first line\n" + line + "\n"})
+		out, code := bpe(w, "check")
+		if !strings.Contains(out, "error: notes.md:2: absolute home path\n") || code != 1 {
+			t.Errorf("%q: got %q (exit %d), want a line naming notes.md:2 (exit 1)", line, out, code)
+		}
+	}
+}
+
+func TestCheckFailsOnARealEmailAddress(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"notes.md": "write to jane.doe" + "@gmail.com\nor Jane.Doe" + "@Mail.Acme.co.in\n" +
+			"fakes: asha@example.com, hr@jobs.example.org, a@example.net, b@campus.test, c@nowhere.invalid\n",
+		"example-profile/details.toml": "email = \"asha.rao" + "@gmail.com\"\n",
+	})
+	out, code := bpe(w, "check")
+	for _, want := range []string{"error: notes.md:1: real email address\n", "error: notes.md:2: real email address\n"} {
+		if !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "notes.md:3:") || strings.Contains(out, "details.toml") {
+		t.Errorf("flagged a fake domain or the example profile: %q", out)
+	}
+}
+
+func TestCheckTakesALookalikeFakeDomainAsReal(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "jane" + "@notexample.com\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: real email address\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
+	}
+}
+
+func TestCheckFailsOnAPhoneNumber(t *testing.T) {
+	phones := []string{"call +91 98765 " + "43210", "mobile: 98765" + "43210", "US (555) 123-" + "4567", "+1 555-123-" + "4567"}
+	w := gitTree(t, map[string]string{
+		"notes.md":                     strings.Join(phones, "\n") + "\ndated 2026-12-01, order 1234567890123, v1.64.0, 12:30\n",
+		"example-profile/details.toml": "phone = \"+91 98765 " + "43210\"\n",
+	})
+	out, code := bpe(w, "check")
+	for i := range phones {
+		if want := fmt.Sprintf("error: notes.md:%d: phone number\n", i+1); !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "notes.md:5:") || strings.Contains(out, "details.toml") {
+		t.Errorf("flagged a non-phone or the example profile: %q", out)
+	}
+}
+
+func TestCheckFailsOnSQLOutsideTheStore(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"store/store.go":     "package store\n\nimport (\n\t\"database/sql\"\n\n\t_ \"modernc.org/sqlite\"\n)\n\nfunc Add(db *sql.DB) { db.Exec(\"INSERT\") }\n",
+		"app/imports.go":     "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"store/migrate/m.go": "package migrate\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"app/driver.go":      "package app\n\nimport _ \"modernc.org/sqlite\"\n",
+		"app/runs.go":        "package app\n\nfunc F(db interface{ QueryRow(string) any }) {\n\tdb.QueryRow(\"SELECT 1\")\n}\n",
+		"app/clean.go":       "package app\n\nimport (\n\t\"net/url\"\n\t\"os/exec\"\n)\n\nfunc G(u *url.URL) { exec.Command(\"ls\").Run(); u.Query() }\n",
+		"app/app_test.go":    "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n", // a test may check what landed
+	})
+	out, code := bpe(w, "check")
+	for _, want := range []string{"app/imports.go:3", "app/driver.go:3", "app/runs.go:4"} {
+		if want = "error: " + want + ": SQL outside the store\n"; !strings.Contains(out, want) || code != 1 {
+			t.Errorf("got %q (exit %d), want %q (exit 1)", out, code, want)
+		}
+	}
+	if strings.Contains(out, "store/") || strings.Contains(out, "clean.go") || strings.Contains(out, "app_test.go") {
+		t.Errorf("flagged the store, a clean file or a test: %q", out)
+	}
+}
+
+func TestCheckReportsEachGuardAndSparesACleanFile(t *testing.T) {
+	w := gitTree(t, map[string]string{
+		"home.md":      "notes in /Users" + "/jane/apply\n",
+		"email.md":     "jane" + "@gmail.com\n",
+		"phone.md":     "+91 98765 " + "43210\n",
+		"app/db.go":    "package app\n\nimport \"database/sql\"\n\nvar _ sql.DB\n",
+		"app/clean.go": "package app\n\n// Mail goes to asha@example.com, never to a real inbox.\nconst Mail = \"asha@example.com\"\n",
+	})
+	out, code := bpe(w, "check")
+	want := []string{
+		"error: home.md:1: absolute home path",
+		"error: email.md:1: real email address",
+		"error: phone.md:1: phone number",
+		"error: app/db.go:3: SQL outside the store",
+	}
+	for _, line := range want {
+		if !strings.Contains(out, line+"\n") || code != 1 {
+			t.Errorf("missing %q in %q (exit %d, want 1)", line, out, code)
+		}
+	}
+	if strings.Contains(out, "clean.go") {
+		t.Errorf("flagged the clean file: %q", out)
+	}
+}
+
+func TestCheckSaysSoWhenGitCantListTheFiles(t *testing.T) {
+	w := fakeWorld(t)
+	dir := t.TempDir()
+	w.Profile = filepath.Join(dir, "profile")
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("not a gitdir\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "check"); !strings.Contains(out, "error: guards: git ls-files: ") || code != 1 {
+		t.Fatalf("got %q (exit %d), want an error line saying the guards couldn't run (exit 1)", out, code)
+	}
+}
+
+func TestCheckSparesIDsAndTimestampsThatLookLikePhones(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "https://jobs.example.com/view/3912345678/\nt := time.Unix(1700000000, 0)\nts: 1733011200\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "phone number") {
+		t.Errorf("flagged an ID or a timestamp: %q", out)
+	}
+}
+
+func TestCheckSparesPDFCrossReferenceLines(t *testing.T) {
+	w := gitTree(t, map[string]string{"testdata/cv.pdf": "%PDF-1.4\n\x00\x01\x02\n0000000015 00000 n\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "cv.pdf") {
+		t.Errorf("flagged an xref line: %q", out)
+	}
+}
+
+func TestCheckSparesSSHGitRemotes(t *testing.T) {
+	w := gitTree(t, map[string]string{"README.md": "git clone git" + "@github.com:someone/bpe.git\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "real email address") {
+		t.Errorf("flagged a git remote: %q", out)
+	}
+}
+
+func TestCheckSparesHomeSegmentsInURLs(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "see https://docs.example.com/home/intro/ and https://example.com/Users/list/\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "absolute home path") {
+		t.Errorf("flagged a URL: %q", out)
+	}
+}
+
+func TestCheckFailsOnAnAddressFollowedByAColon(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "write to jane" + "@gmail.com: she replies fast\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: real email address\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
+	}
+}
+
+func TestCheckSkipsBinaryFiles(t *testing.T) {
+	w := gitTree(t, map[string]string{"logo.png": "\x89PNG\x00\x01\x1a~" + "/\xff\n"})
+	if out, _ := bpe(w, "check"); strings.Contains(out, "logo.png") {
+		t.Errorf("flagged a binary file: %q", out)
+	}
+}
+
+func TestCheckScansNewFilesButNotIgnoredOnes(t *testing.T) {
+	w := gitTree(t, map[string]string{".gitignore": "profile/\n"})
+	dir := filepath.Dir(w.Profile)
+	for name, text := range map[string]string{"new.md": "jane" + "@gmail.com\n", "profile/details.toml": "email = \"jane" + "@gmail.com\"\n"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := bpe(w, "check")
+	if !strings.Contains(out, "error: new.md:1: real email address\n") || strings.Contains(out, "profile/details.toml:") {
+		t.Errorf("got %q, want new.md flagged and the ignored profile spared", out)
+	}
+}
+
+func TestCheckFailsOnADottedPhoneNumber(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "call 555.123." + "4567\n"})
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: notes.md:1: phone number\n") {
+		t.Errorf("got %q, want notes.md:1 flagged", out)
+	}
+}
+
+func TestCheckFailsOnASymlinkIntoAHomeFolder(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "clean\n"})
+	if err := os.Symlink("/Users"+"/jane/cv.pdf", filepath.Join(filepath.Dir(w.Profile), "cv.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := bpe(w, "check"); !strings.Contains(out, "error: cv.pdf:1: absolute home path\n") {
+		t.Errorf("got %q, want the link's target flagged", out)
+	}
+}
+
+func TestCheckSaysSoWhenItCantReadAFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	w := gitTree(t, map[string]string{"notes.md": "clean\n"})
+	if err := os.Chmod(filepath.Join(filepath.Dir(w.Profile), "notes.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := bpe(w, "check"); !strings.Contains(out, "error: notes.md: ") || code != 1 {
+		t.Errorf("got %q (exit %d), want an error naming notes.md (exit 1)", out, code)
+	}
+}
+
+func TestCheckSparesRangesAndDecimalsButNotE164(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "stipend 50000-80000\nports 30000 32767\nx = 7000000000.0\ntel:+1555123" + "4567\n"})
+	out, _ := bpe(w, "check")
+	if strings.Contains(out, "notes.md:1:") || strings.Contains(out, "notes.md:2:") || strings.Contains(out, "notes.md:3:") {
+		t.Errorf("flagged a range, a port pair or a decimal: %q", out)
+	}
+	if !strings.Contains(out, "error: notes.md:4: phone number\n") {
+		t.Errorf("got %q, want the E.164 number on line 4 flagged", out)
+	}
+}
+
+func TestCheckTellsAddressesFromRemotesAndAssets(t *testing.T) {
+	w := gitTree(t, map[string]string{"notes.md": "git clone ssh://git" + "@github.com/o/r.git\n![logo](img/logo" + "@2x.png)\nhr" + "@acme.in:Ravi\n"})
+	out, _ := bpe(w, "check")
+	if strings.Contains(out, "notes.md:1:") || strings.Contains(out, "notes.md:2:") {
+		t.Errorf("flagged a remote or an image name: %q", out)
+	}
+	if !strings.Contains(out, "error: notes.md:3: real email address\n") {
+		t.Errorf("got %q, want line 3 flagged", out)
 	}
 }
