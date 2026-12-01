@@ -138,3 +138,10 @@ func TestAMessageWithAClaimNotOnTheCVIsBlocked(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEmailNeedsACVThatExists(t *testing.T) {
+	w := cvWorld(t)
+	wantViolation(t, w, "email", "-", goodEmail, "email without a CV")
+	wantViolation(t, w, "email", "-", goodEmail, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
+	wantViolation(t, w, "dm", "-", goodDM, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
+}
