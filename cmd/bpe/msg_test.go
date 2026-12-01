@@ -145,3 +145,28 @@ func TestAnEmailNeedsACVThatExists(t *testing.T) {
 	wantViolation(t, w, "email", "-", goodEmail, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
 	wantViolation(t, w, "dm", "-", goodDM, "no CV file profile/cv/CV_Foo.pdf", "CV_Foo")
 }
+
+func TestFirmGateRefusesClosedCampusAndProtectedFirms(t *testing.T) {
+	w := cvWorld(t)
+	campusApp(t, w, "Gridline", "SDE", "submitted", "")
+	closed := "firm closed: rejected twice off-campus"
+	wantViolation(t, w, "email", "Example Capital", goodEmail, closed, "CV_Quant")
+	if out, code := checkDraft(t, w, "reply", "Example Capital", goodDM); out != closed+"\n" || code != 1 {
+		t.Errorf("a reply to a closed firm: got %q (exit %d), want %q (exit 1)", out, code, closed)
+	}
+	wantViolation(t, w, "invite", "Example Capital", "Hi Ann, I work on trading research tools.", closed)
+	wantViolation(t, w, "email", "Gridline", goodEmail, "firm campus: campus application: SDE", "CV_Quant")
+	protected := "firm protected: came last year; connect only until 2026-12-01"
+	wantViolation(t, w, "dm", "Northgate Futures", goodDM, protected)
+	wantViolation(t, w, "form", "Northgate Futures", "{}", protected)
+	for _, c := range []struct{ channel, firm, draft string }{
+		{"campus", "Gridline", "Apply with CV_Quant"}, // a college-channel message to a campus firm
+		{"form", "Gridline", "{\n \"Why us\": \"Your desk trades Asian venues.\"\n}"},
+		{"invite", "Northgate Futures", "Hi Ann, I work on trading research tools."},
+		{"reply", "-", goodDM}, // - skips the gate
+	} {
+		if out, code := checkDraft(t, w, c.channel, c.firm, c.draft); out != "ok\n" || code != 0 {
+			t.Errorf("%s to %s: got %q (exit %d), want ok", c.channel, c.firm, out, code)
+		}
+	}
+}

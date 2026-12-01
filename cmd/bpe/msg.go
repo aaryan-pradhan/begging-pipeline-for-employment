@@ -103,6 +103,16 @@ func msgCheck(w world, args []string) string {
 	for _, p := range placeholder.FindAllString(text, -1) {
 		v = append(v, "placeholder: "+p)
 	}
+	if firm := args[1]; firm != "-" { // - is a reply in a thread that already exists
+		s, err := loadFirmSets(w)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		// closed: never; campus: only on campus, or a form; protected: connect only
+		if st, why := s.state(firm); st == "closed" || st == "campus" && channel != "form" && channel != "campus" || st == "protected" && channel != "invite" {
+			v = append(v, "firm "+st+": "+why)
+		}
+	}
 	if len(v) == 0 {
 		return "ok"
 	}
