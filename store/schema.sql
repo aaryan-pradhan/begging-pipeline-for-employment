@@ -61,3 +61,12 @@ CREATE TABLE IF NOT EXISTS sends (
 );
 
 CREATE TABLE IF NOT EXISTS limits (name TEXT PRIMARY KEY, n INTEGER NOT NULL CHECK (n >= 0));
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,  -- INTERVIEW or TEST
+  company TEXT NOT NULL,
+  start TEXT NOT NULL,  -- in the profile's time zone, as messages.start
+  what TEXT,
+  UNIQUE (company COLLATE NOCASE, start)  -- a reminder names the same slot again
+);

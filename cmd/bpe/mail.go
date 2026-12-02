@@ -57,7 +57,7 @@ func mailPoll(w world, args []string) string {
 		}
 	}
 	db := filepath.Join(w.Profile, "bpe.db")
-	srt := sorter{now: w.Now()}
+	srt := sorter{now: w.Now(), w: w}
 	if srt.loc, err = zone(d); err != nil {
 		return "error: " + err.Error()
 	}
@@ -168,11 +168,16 @@ func pollAccount(w world, db string, srt *sorter, account, user, pass, since str
 				ms = append(ms, m)
 			}
 		}
-		n, err := store.AddMessages(db, user, validity, ms) // the first batch also records the UIDVALIDITY
+		fresh, err := store.AddMessages(db, user, validity, ms) // the first batch also records the UIDVALIDITY
 		if err != nil {
 			return added, err
 		}
-		added += n
+		added += len(fresh)
+		for _, m := range fresh {
+			if err := srt.act(db, m); err != nil {
+				return added, err
+			}
+		}
 	}
 	c.cmd("LOGOUT")
 	return added, nil
@@ -374,6 +379,7 @@ type sorter struct {
 	people []string // the address of everyone whose mail waited for a reply
 	loc    *time.Location
 	now    time.Time // a mail without a date was sent now
+	w      world     // for the firm sets, read only when a bounce needs them
 }
 
 // ingest reads one raw mail into a message, sorted, with the firm it is

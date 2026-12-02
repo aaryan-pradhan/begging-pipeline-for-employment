@@ -283,7 +283,7 @@ Report:
 - Then tell me in a few lines: what landed, what the review found and fixed, the open questions, any decision worth knowing, and the next ticket.
 ```
 
-- [ ] 09-mail-actions
+- [x] 09-mail-actions
 
 ```
 /mattpocock-skills:implement .scratch/v1/issues/09-mail-actions.md

@@ -41,6 +41,9 @@ const usage = `usage:
   bpe firm <name>   the firm's state and why: special, closed, campus, B, protected or C
   bpe firms <state>   every known firm in that state, one per line
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
+  bpe mail pending   unhandled mail that needs the student, offers first, each with its next step, or 0
+  bpe mail handled <id>...|--upto <date>   drop mail from pending, by id (offcampus:9) or all dated before a day
+  bpe mail show <id>   one mail's pending line, its snippet and a Gmail link to it
   bpe msg check <channel> <firm|-> <file> [CV]   one line per problem in a draft, or ok; channel: email, dm, inmail, invite, reply, form or campus
   bpe review   every pending draft, wrapped at 80, or 0
   bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>   queue a draft for the student's yes, if it passes bpe msg check
@@ -49,6 +52,7 @@ const usage = `usage:
   bpe review day [date]   that day's handled reviews, draft vs final where the student edited
   bpe caps [firms|invite|dm|email <n>]   today's use of each daily limit; set one
   bpe send <channel> <id> [--dry-run]   send an approved review, or show what would go; channel: email
+  bpe send email <id> --reply <mail id> [--dry-run]   send an approved reply in that mail's thread, from the account it came in on
   bpe setup   set up the store, then extract each CV's text beside its PDF in profile/cv/
   bpe check   what is missing from the setup, then the guards, gofmt, go vet and all tests`
 
@@ -78,9 +82,17 @@ func run(args []string, out io.Writer, w world) int {
 		msg = firms(w, args[1])
 	case len(args) >= 2 && args[0] == "mail" && args[1] == "poll":
 		msg = mailPoll(w, args[2:])
+	case len(args) == 2 && args[0] == "mail" && args[1] == "pending":
+		msg = mailPending(w)
+	case len(args) >= 3 && args[0] == "mail" && args[1] == "handled" && (args[2] != "--upto" || len(args) == 4):
+		msg = mailHandled(w, args[2:])
+	case len(args) == 3 && args[0] == "mail" && args[1] == "show":
+		msg = mailShow(w, args[2])
 	case len(args) >= 5 && len(args) <= 6 && args[0] == "msg" && args[1] == "check":
 		msg = msgCheck(w, args[2:])
 		failed = msg != "ok"
+	case (len(args) == 5 || len(args) == 6 && args[5] == "--dry-run") && args[0] == "send" && args[1] == "email" && args[3] == "--reply":
+		msg = sendReply(w, args[2], args[4], len(args) == 6)
 	case (len(args) == 3 || len(args) == 4 && args[3] == "--dry-run") && args[0] == "send":
 		msg = send(w, args[1:])
 	case (len(args) == 1 || len(args) == 3) && args[0] == "caps":

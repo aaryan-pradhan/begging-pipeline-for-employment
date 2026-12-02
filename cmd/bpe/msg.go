@@ -72,15 +72,16 @@ var numList = regexp.MustCompile(`^\[[\s.,]*\d[\d\s.,]*\]$`)
 var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
 
 // cvFacts is the extracted text of CV variant cv (a PDF's name in
-// profile/cv/ without .pdf), or of every variant when cv is "", and
-// whether any PDF matched. A PDF without its text is an error.
+// profile/cv/ without .pdf; "A+B" names several), or of every variant
+// when cv is "", and whether any PDF matched. A PDF without its text
+// is an error.
 // ponytail: cv must be the file's exact stem ("CV_Quant", not "cv_quant.pdf"); fold case and .pdf if that trips the agent.
 func cvFacts(profile, cv string) (string, bool, error) {
 	var b strings.Builder
 	found := false
 	for _, pdf := range cvs(profile) {
 		name := strings.TrimSuffix(filepath.Base(pdf), filepath.Ext(pdf))
-		if cv == "" || name == cv {
+		if cv == "" || slices.Contains(strings.Split(cv, "+"), name) {
 			t, err := os.ReadFile(textOf(pdf))
 			if err != nil {
 				return "", false, fmt.Errorf("no text for %s; run bpe setup", name)
@@ -149,12 +150,20 @@ func msgCheck(w world, args []string) string {
 			claims = append(claims, n)
 		}
 	}
+	var missing []string // each named CV without its PDF
+	for _, part := range strings.Split(cv, "+") {
+		if _, err := os.Stat(filepath.Join(w.Profile, "cv", part+".pdf")); cv != "" && err != nil {
+			missing = append(missing, part)
+		}
+	}
 	switch facts, found, err := cvFacts(w.Profile, cv); {
 	case cv == "" && len(claims) == 0: // nothing to check against a CV
 	case err != nil:
 		v = append(v, err.Error()) // claims wait for the text
-	case cv != "" && !found:
-		v = append(v, "no CV file profile/cv/"+cv+".pdf")
+	case len(missing) > 0:
+		for _, part := range missing {
+			v = append(v, "no CV file profile/cv/"+part+".pdf")
+		}
 	case !found:
 		v = append(v, strings.TrimPrefix(noCVs, "error: "))
 	default:
