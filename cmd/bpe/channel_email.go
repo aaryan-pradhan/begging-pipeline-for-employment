@@ -37,7 +37,7 @@ func sendEmail(w world, id string, dry bool) string {
 	if _, err := os.Stat(pdf); err != nil {
 		return "error: no CV file profile/cv/" + r.CV + ".pdf"
 	}
-	if refused := emailRefusals(w, db, r.Firm); refused != "" {
+	if refused := emailRefusals(w, db, r.Firm, to.Address); refused != "" {
 		return refused
 	}
 	d, err := details(w.Profile)
@@ -166,11 +166,13 @@ func sendReply(w world, id, mailID string, dry bool) string {
 	return "review " + id + " sent in thread " + mailID + backup(w.Profile, "Send review "+id, "bpe.db")
 }
 
-// emailRefusals is one error line per reason not to cold-email firm today,
-// or "": already cold-emailed (an application to a mailto: url, or any
-// email send, failed included, aliases counting), past the new-firm cap
-// (unless the firm was reached before), or past the email cap.
-func emailRefusals(w world, db, firm string) string {
+// emailRefusals is one error line per reason not to cold-email firm at
+// address to today, or "": already cold-emailed (an application to a
+// mailto: url, or any email send, failed included, aliases counting),
+// past the new-firm cap (unless the firm was reached before), or past
+// the email cap. One retry is allowed: when the firm's only mailto:
+// application bounced, at most one email went out, and to is new.
+func emailRefusals(w world, db, firm, to string) string {
 	fs, err := loadFirmSets(w)
 	if err != nil {
 		return "error: " + err.Error()
@@ -187,11 +189,15 @@ func emailRefusals(w world, db, firm string) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
+	mailed := slices.DeleteFunc(slices.Clone(apps), func(a store.Application) bool { return !strings.HasPrefix(a.URL, "mailto:") || !fs.same(a.Firm, firm) })
+	emailed := slices.DeleteFunc(slices.Clone(sends), func(s store.Send) bool { return s.Channel != "email" || !fs.same(s.Firm, firm) })
+	retry := len(mailed) == 1 && len(emailed) <= 1 && mailed[0].Status == "closed" && mailed[0].Note == "email bounced" &&
+		!strings.EqualFold(mailed[0].URL, "mailto:"+to)
 	var out []string
-	if i := slices.IndexFunc(apps, func(a store.Application) bool { return strings.HasPrefix(a.URL, "mailto:") && fs.same(a.Firm, firm) }); i >= 0 {
-		out = append(out, "error: already cold-emailed "+firm+": "+apps[i].URL)
-	} else if i := slices.IndexFunc(sends, func(s store.Send) bool { return s.Channel == "email" && fs.same(s.Firm, firm) }); i >= 0 {
-		out = append(out, "error: already cold-emailed "+firm+": sent "+sends[i].At)
+	if !retry && len(mailed) > 0 {
+		out = append(out, "error: already cold-emailed "+firm+": "+mailed[0].URL)
+	} else if !retry && len(emailed) > 0 {
+		out = append(out, "error: already cold-emailed "+firm+": sent "+emailed[0].At)
 	}
 	reached := slices.ContainsFunc(sends, func(s store.Send) bool {
 		return slices.Contains([]string{"invite", "dm", "inmail", "email"}, s.Channel) && fs.same(s.Firm, firm)

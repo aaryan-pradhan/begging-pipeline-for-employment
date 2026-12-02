@@ -373,3 +373,42 @@ func TestCheckPassesPlugInsThatEachHaveATest(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 }
+
+// bounced gives Zeta Capital a cold email to each of urls, closed as
+// bounced, and logs one email send per extra entry in sends.
+func bounced(t *testing.T, w world, urls []string, sends ...string) {
+	t.Helper()
+	for _, url := range urls {
+		if out, _ := bpe(w, "add", "applications", "Zeta Capital", "Cold email", "", url, "CV_Quant", "closed:email bounced"); !strings.HasPrefix(out, "added: ") {
+			t.Fatal(out)
+		}
+	}
+	for _, result := range sends {
+		logSends(t, w, [4]string{"email", "Zeta Capital", "2026-01-14 09:00:00", result})
+	}
+}
+
+func TestSendEmailRetriesOnceAfterABounceToANewAddress(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	newFakeSMTP(t, &w)
+	bounced(t, w, []string{"mailto:bo@zeta.example.com"}, "sent")
+	want(t, w, "added: 2026-01-15 | Zeta Capital | Cold email |  | mailto:ann@zeta.example.com | CV_Quant | submitted | via email; review 1", 0, "send", "email", "1")
+}
+
+func TestSendEmailRefusesARetryToTheBouncedAddress(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bounced(t, w, []string{"mailto:ann@zeta.example.com"}, "sent")
+	want(t, w, "error: already cold-emailed Zeta Capital: mailto:ann@zeta.example.com", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailRefusesASecondRetry(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bounced(t, w, []string{"mailto:bo@zeta.example.com", "mailto:cy@zeta.example.com"}, "sent")
+	want(t, w, "error: already cold-emailed Zeta Capital: mailto:bo@zeta.example.com", 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailRefusesARetryAfterTwoSendsEvenAFailedOne(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bounced(t, w, []string{"mailto:bo@zeta.example.com"}, "sent", "failed: 421 try later")
+	want(t, w, "error: already cold-emailed Zeta Capital: mailto:bo@zeta.example.com", 1, "send", "email", "1", "--dry-run")
+}
