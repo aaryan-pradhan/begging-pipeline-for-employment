@@ -42,6 +42,8 @@ const usage = `usage:
   bpe firms <state>   every known firm in that state, one per line
   bpe mail poll [--backfill] [account...]   fetch new mail, read-only, and sort it; --backfill refetches since mail_since
   bpe mail pending   unhandled mail that needs the student, offers first, each with its next step, or 0
+  bpe mail handled <id>...|--upto <date>   drop mail from pending, by id (offcampus:9) or all dated before a day
+  bpe mail show <id>   one mail's pending line, its snippet and a Gmail link to it
   bpe msg check <channel> <firm|-> <file> [CV]   one line per problem in a draft, or ok; channel: email, dm, inmail, invite, reply, form or campus
   bpe review   every pending draft, wrapped at 80, or 0
   bpe review add <channel> <firm|-> <who> <CV|-> <why> <file>   queue a draft for the student's yes, if it passes bpe msg check
@@ -81,6 +83,10 @@ func run(args []string, out io.Writer, w world) int {
 		msg = mailPoll(w, args[2:])
 	case len(args) == 2 && args[0] == "mail" && args[1] == "pending":
 		msg = mailPending(w)
+	case len(args) >= 3 && args[0] == "mail" && args[1] == "handled" && (args[2] != "--upto" || len(args) == 4):
+		msg = mailHandled(w, args[2:])
+	case len(args) == 3 && args[0] == "mail" && args[1] == "show":
+		msg = mailShow(w, args[2])
 	case len(args) >= 5 && len(args) <= 6 && args[0] == "msg" && args[1] == "check":
 		msg = msgCheck(w, args[2:])
 		failed = msg != "ok"

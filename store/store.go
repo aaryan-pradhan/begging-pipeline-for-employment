@@ -166,6 +166,21 @@ func PendingMail(path string, classes []string) ([]Message, error) {
 	return messages(path, "handled = 0 AND class IN (?"+strings.Repeat(", ?", len(classes)-1)+") ORDER BY class = 'offer' DESC, date, account, uid", anys(classes)...)
 }
 
+// Mail is the mail stored at account and uid, if any.
+func Mail(path, account string, uid int) (Message, bool, error) {
+	ms, err := messages(path, "account = ? AND uid = ?", account, uid)
+	if err != nil || len(ms) == 0 {
+		return Message{}, false, err
+	}
+	return ms[0], true, nil
+}
+
+// HandleMailBefore marks every unhandled mail dated before day handled,
+// and says how many it marked.
+func HandleMailBefore(path, day string) (int, error) {
+	return exec(path, "UPDATE messages SET handled = 1 WHERE handled = 0 AND date < ?", day)
+}
+
 // messages is the stored mail matching where.
 func messages(path, where string, args ...any) ([]Message, error) {
 	db, err := open(path)

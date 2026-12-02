@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -169,4 +170,56 @@ func mailID(d map[string]string, m store.Message) string {
 		}
 	}
 	return m.Account + ":" + strconv.Itoa(m.UID)
+}
+
+// mailHandled marks mail handled, by id or --upto <date> for every mail
+// dated before that day, and prints how many it marked: handled <n>.
+func mailHandled(w world, args []string) string {
+	d, err := details(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	db, n := filepath.Join(w.Profile, "bpe.db"), 0
+	if args[0] == "--upto" {
+		n, err = store.HandleMailBefore(db, args[1])
+	}
+	for _, id := range args {
+		if err != nil || args[0] == "--upto" {
+			break
+		}
+		account, uid := mailAt(d, id)
+		var k int
+		k, err = store.HandleMail(db, account, uid)
+		n += k
+	}
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return "handled " + strconv.Itoa(n) + backup(w.Profile, "Handle mail", "bpe.db")
+}
+
+// mailShow prints one mail's line, its snippet and a Gmail link to it.
+func mailShow(w world, id string) string {
+	d, err := details(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	account, uid := mailAt(d, id)
+	m, ok, err := store.Mail(filepath.Join(w.Profile, "bpe.db"), account, uid)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	if !ok {
+		return "error: no mail " + id
+	}
+	return strings.Join([]string{id, m.Class, cmp.Or(m.Firm, "-"), m.Sender, m.Subject, m.Date}, " | ") + "\n" + m.Snippet +
+		"\nhttps://mail.google.com/mail/u/?authuser=" + m.Account + "#search/" + url.QueryEscape("rfc822msgid:"+m.MessageID)
+}
+
+// mailAt is the address and UID a mail id names: the inverse of mailID.
+func mailAt(d map[string]string, id string) (string, int) {
+	i := strings.LastIndex(id, ":")
+	uid, _ := strconv.Atoi(id[i+1:])
+	account := id[:max(i, 0)]
+	return cmp.Or(d["emails."+account], account), uid
 }

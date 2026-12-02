@@ -257,3 +257,69 @@ func TestPendingListsMailThatNeedsTheStudentOffersFirst(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// threeAsks polls three questions from unknown senders, dated 10, 11 and 12 Jan.
+func threeAsks(t *testing.T) world {
+	t.Helper()
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	for i, day := range []string{"2026-01-10", "2026-01-11", "2026-01-12"} {
+		s.add(offcampus, i+3, day, "Dee Park <dee@startup.example.com>", "Quick question", "Are you free for a call?")
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	return w
+}
+
+// pendingIDs is the id of each line of bpe mail pending.
+func pendingIDs(t *testing.T, w world) []string {
+	t.Helper()
+	out, _ := bpe(w, "mail", "pending")
+	var ids []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		id, _, _ := strings.Cut(l, " | ")
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestHandledMailDropsOutOfPending(t *testing.T) {
+	w := threeAsks(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"offcampus:3", "offcampus:4", "offcampus:99"}, "handled 2\n"},
+		{[]string{"offcampus:3"}, "handled 0\n"},
+	} {
+		if out, code := bpe(w, append([]string{"mail", "handled"}, c.args...)...); out != c.want || code != 0 {
+			t.Fatalf("handled %q: %q exit %d, want %q", c.args, out, code, c.want)
+		}
+	}
+	wantRows(t, "pending", pendingIDs(t, w), "offcampus:5")
+}
+
+func TestHandledUptoADateHandlesOlderMail(t *testing.T) {
+	w := threeAsks(t)
+	if out, _ := bpe(w, "mail", "handled", "--upto", "2026-01-11"); out != "handled 1\n" {
+		t.Fatalf("got %q", out)
+	}
+	wantRows(t, "pending", pendingIDs(t, w), "offcampus:4", "offcampus:5")
+}
+
+func TestShowPrintsTheMailAndAGmailLink(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Acme", "SDE", "https://jobs.example.com/1", "submitted")
+	s.add(offcampus, 9, "2026-01-10", acmeTalent, "Acme interview", "Your interview is on 15 Jan 2026 at 10:00 AM IST.")
+	bpe(w, "mail", "poll", "offcampus")
+	out, code := bpe(w, "mail", "show", "offcampus:9")
+	want := "offcampus:9 | progress | Acme | Acme Talent <talent@acme.example.com> | Acme interview | 2026-01-10T04:30:00Z\n" +
+		"Your interview is on 15 Jan 2026 at 10:00 AM IST.\n" +
+		"https://mail.google.com/mail/u/?authuser=asha.rao@example.com#search/rfc822msgid%3A%3C9%40mail.example.com%3E\n"
+	if out != want || code != 0 {
+		t.Fatalf("got exit %d\n%s\nwant\n%s", code, out, want)
+	}
+	if out, code := bpe(w, "mail", "show", "offcampus:99"); out != "error: no mail offcampus:99\n" || code != 1 {
+		t.Fatalf("unknown id: %q exit %d", out, code)
+	}
+}
