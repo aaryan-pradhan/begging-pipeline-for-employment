@@ -18,6 +18,9 @@ func (srt *sorter) act(db string, m store.Message) error {
 	return nil
 }
 
+// notShortlisted marks a mail about one round, not the application.
+var notShortlisted = regexp.MustCompile(`(?:not|n't) (?:been )?shortlisted`)
+
 // open is every status of an application still waiting on the firm.
 var open = []string{"submitted", "progress", "offer", "needs-you"}
 
@@ -27,7 +30,7 @@ var open = []string{"submitted", "progress", "offer", "needs-you"}
 // the mail stays pending.
 func (srt *sorter) closeRejected(db string, m store.Message) error {
 	text := strings.ToLower(m.Subject + " " + m.Snippet)
-	if strings.Contains(text, "not shortlisted") {
+	if notShortlisted.MatchString(text) {
 		return nil
 	}
 	apps, err := store.Applications(db)
