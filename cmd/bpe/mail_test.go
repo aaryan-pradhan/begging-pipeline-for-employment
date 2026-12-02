@@ -63,6 +63,9 @@ func fakeTLS(t *testing.T, w *world) net.Listener {
 	}
 	cert, _ := x509.ParseCertificate(der)
 	pool := x509.NewCertPool()
+	if w.TLS != nil { // another fake server's certificate stays trusted
+		pool = w.TLS.RootCAs
+	}
 	pool.AddCert(cert)
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
 	if err != nil {

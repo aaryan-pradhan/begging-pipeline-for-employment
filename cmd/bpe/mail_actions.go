@@ -161,15 +161,20 @@ func mailPending(w world) string {
 	return strings.Join(out, "\n")
 }
 
-// mailID names mail m as <emails field>:<uid>, the first field that holds
-// its address, or <address>:<uid> when none does.
+// mailID names mail m as <emails field>:<uid>, or <address>:<uid> when
+// no field holds its address.
 func mailID(d map[string]string, m store.Message) string {
+	return cmp.Or(emailField(d, m.Account), m.Account) + ":" + strconv.Itoa(m.UID)
+}
+
+// emailField is the first field under [emails] that holds address, or "".
+func emailField(d map[string]string, address string) string {
 	for _, k := range slices.Sorted(maps.Keys(d)) {
-		if f, ok := strings.CutPrefix(k, "emails."); ok && d[k] == m.Account {
-			return f + ":" + strconv.Itoa(m.UID)
+		if f, ok := strings.CutPrefix(k, "emails."); ok && d[k] == address {
+			return f
 		}
 	}
-	return m.Account + ":" + strconv.Itoa(m.UID)
+	return ""
 }
 
 // mailHandled marks mail handled, by id or --upto <date> for every mail

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,9 +66,18 @@ func sendEmail(w world, id string, dry bool) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	log := store.Send{ReviewID: r.ID, Channel: "email", Firm: r.Firm, Text: r.Text, Result: "sent", At: w.Now().Format(time.DateTime)}
+	log := store.Send{ReviewID: r.ID, Channel: "email", Firm: r.Firm, Text: r.Text, At: w.Now().Format(time.DateTime)}
+	if failed := deliver(w, db, log, from.Address, pass, to.Address, mailer.Message(from, *to, subject, "", body, mailer.File{Name: file, PDF: b})); failed != "" {
+		return failed
+	}
+	return addApplication(w, []string{r.Firm, "Cold email", "", "mailto:" + to.Address, r.CV, "submitted", "via email; review " + id})
+}
+
+// deliver sends msg once, logged in as from, and logs the send as sent or
+// failed. It returns "" once sent, or the error line.
+func deliver(w world, db string, log store.Send, from, pass, to string, msg []byte) string {
 	// No retry: a send that failed may still have gone out.
-	if err := mailer.Send(w.SMTP, w.TLS, from.Address, pass, from.Address, to.Address, mailer.Message(from, *to, subject, body, file, b)); err != nil {
+	if err := mailer.Send(w.SMTP, w.TLS, from, pass, from, to, msg); err != nil {
 		reason := err.Error()
 		if te := (*textproto.Error)(nil); errors.As(err, &te) {
 			reason = fmt.Sprintf("%d %s", te.Code, te.Msg) // the server's reply as it sent it, unquoted
@@ -76,12 +86,84 @@ func sendEmail(w world, id string, dry bool) string {
 		if err := store.LogSend(db, "failed", log); err != nil {
 			return "error: " + err.Error()
 		}
-		return "error: send failed: " + reason + backup(w.Profile, "Log failed send of review "+id, "bpe.db")
+		return "error: send failed: " + reason + backup(w.Profile, "Log failed send of review "+strconv.Itoa(log.ReviewID), "bpe.db")
 	}
+	log.Result = "sent"
 	if err := store.LogSend(db, "sent", log); err != nil {
 		return "error: sent, but not logged: " + err.Error()
 	}
-	return addApplication(w, []string{r.Firm, "Cold email", "", "mailto:" + to.Address, r.CV, "submitted", "via email; review " + id})
+	return ""
+}
+
+// sendReply sends approved reply review id in the thread of stored mail
+// mailID, from the account it came in on, each CV the review names
+// ("A+B") attached. No limit applies: the student asked for it.
+func sendReply(w world, id, mailID string, dry bool) string {
+	if err := needProfile(w.Profile); err != nil {
+		return "error: " + err.Error()
+	}
+	db := filepath.Join(w.Profile, "bpe.db")
+	r, msg := approved(db, id, "reply")
+	if msg != "" {
+		return msg
+	}
+	d, err := details(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	account, uid := mailAt(d, mailID)
+	m, ok, err := store.Mail(db, account, uid)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	if !ok || m.MessageID == "" {
+		return "error: no stored mail " + mailID + " with a Message-ID"
+	}
+	to, err := mail.ParseAddress(r.Person)
+	if err != nil {
+		return "error: need an address in who"
+	}
+	subject := m.Subject
+	if !strings.HasPrefix(strings.ToLower(subject), "re:") {
+		subject = "Re: " + subject
+	}
+	from := mail.Address{Name: d["name"], Address: m.Account}
+	var files []mailer.File
+	var names []string
+	for _, cv := range strings.Split(r.CV, "+") {
+		if r.CV == "" {
+			break
+		}
+		b, err := os.ReadFile(filepath.Join(w.Profile, "cv", cv+".pdf"))
+		if err != nil {
+			return "error: no CV file profile/cv/" + cv + ".pdf"
+		}
+		files = append(files, mailer.File{Name: strings.Join(strings.Fields(from.Name), "_") + "_" + cv + ".pdf", PDF: b})
+		names = append(names, files[len(files)-1].Name)
+	}
+	body := strings.TrimSpace(r.Text)
+	if dry {
+		attach := ""
+		if names != nil {
+			attach = "Attach: " + strings.Join(names, ", ") + "\n"
+		}
+		return fmt.Sprintf("would send:\nFrom: %s <%s>\nTo: %s <%s>\nSubject: %s\nIn-Reply-To: %s\n%s\n%s",
+			from.Name, from.Address, to.Name, to.Address, subject, m.MessageID, attach, body)
+	}
+	s, err := secrets(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	key := "MAIL_PASSWORD_" + strings.ToUpper(emailField(d, m.Account))
+	pass := s[key]
+	if pass == "" {
+		return "error: secrets.env has no " + key
+	}
+	log := store.Send{ReviewID: r.ID, Channel: "reply", Firm: r.Firm, Text: r.Text, At: w.Now().Format(time.DateTime)}
+	if failed := deliver(w, db, log, from.Address, pass, to.Address, mailer.Message(from, *to, subject, m.MessageID, body, files...)); failed != "" {
+		return failed
+	}
+	return "review " + id + " sent in thread " + mailID + backup(w.Profile, "Send review "+id, "bpe.db")
 }
 
 // emailRefusals is one error line per reason not to cold-email firm today,
