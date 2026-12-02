@@ -10,13 +10,20 @@ import (
 )
 
 // act updates the tracker after a poll stores new mail m: a rejection
-// closes the application it is about, a bounce the cold email.
+// closes the application it is about, a bounce the cold email, and a
+// dated test or interview becomes an event.
 func (srt *sorter) act(db string, m store.Message) error {
 	switch {
 	case m.Class == "rejection" && m.Firm != "":
 		return srt.closeRejected(db, m)
 	case m.Class == "bounce":
 		return srt.closeBounced(db, m)
+	case m.Class == "progress" && m.Firm != "" && m.Start != "":
+		kind := "TEST"
+		if strings.Contains(strings.ToLower(m.Subject), "interview") {
+			kind = "INTERVIEW"
+		}
+		return store.AddEvent(db, store.Event{Kind: kind, Company: m.Firm, Start: m.Start, What: m.Subject})
 	}
 	return nil
 }

@@ -166,6 +166,17 @@ func HandleMail(path, account string, uid int) (int, error) {
 	return exec(path, "UPDATE messages SET handled = 1 WHERE handled = 0 AND account = ? AND uid = ?", account, uid)
 }
 
+// Event is one dated test or interview.
+type Event struct {
+	Kind, Company, Start, What string
+}
+
+// AddEvent adds e unless its company already has an event at its start.
+func AddEvent(path string, e Event) error {
+	_, err := exec(path, "INSERT OR IGNORE INTO events (kind, company, start, what) VALUES (?, ?, ?, ?)", e.Kind, e.Company, e.Start, null(e.What))
+	return err
+}
+
 // SetMailFirm names firm on the mail at account and uid.
 func SetMailFirm(path, account string, uid int, firm string) error {
 	_, err := exec(path, "UPDATE messages SET firm = ? WHERE account = ? AND uid = ?", firm, account, uid)

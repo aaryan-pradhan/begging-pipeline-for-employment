@@ -162,3 +162,43 @@ func TestABounceForNoOpenColdEmailChangesNothing(t *testing.T) {
 	bpe(w, "mail", "poll", "offcampus")
 	wantRows(t, "applications", statuses(t, w), "Acme · Cold email · closed:email bounced", "Acme · SDE · submitted")
 }
+
+// events polls progress mail into a tracker that knows Acme and returns
+// every event as "kind | company | start | what", oldest first.
+func events(t *testing.T, mails ...[3]string) []string {
+	t.Helper()
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Acme", "SDE", "https://jobs.example.com/1", "submitted")
+	for i, m := range mails { // from, subject, body
+		s.add(offcampus, i+1, "2026-01-10", m[0], m[1], m[2])
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	return query(t, w, "SELECT kind, company, start, what FROM events ORDER BY id")
+}
+
+const acmeTalent = "Acme Talent <talent@acme.example.com>"
+
+func TestADatedInterviewMailAddsAnInterview(t *testing.T) {
+	wantRows(t, "events", events(t, [3]string{acmeTalent, "Acme interview", "Your interview is on 15 Jan 2026 at 10:00 AM IST."}),
+		"INTERVIEW | Acme | 2026-01-15T10:00 | Acme interview")
+}
+
+func TestADatedTestMailAddsATest(t *testing.T) {
+	wantRows(t, "events", events(t, [3]string{acmeTalent, "Acme online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"}),
+		"TEST | Acme | 2026-01-16T17:00 | Acme online assessment")
+}
+
+func TestAReminderAddsNoSecondEvent(t *testing.T) {
+	wantRows(t, "events", events(t,
+		[3]string{acmeTalent, "Acme online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"},
+		[3]string{acmeTalent, "Reminder: Acme online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"},
+		[3]string{acmeTalent, "Acme online assessment rescheduled", "Test start: 17 Jan 2026, 05:00 PM IST"}),
+		"TEST | Acme | 2026-01-16T17:00 | Acme online assessment", "TEST | Acme | 2026-01-17T17:00 | Acme online assessment rescheduled")
+}
+
+func TestNoEventWithoutADateOrAFirm(t *testing.T) {
+	wantRows(t, "events", events(t,
+		[3]string{acmeTalent, "Acme online assessment", "Please take it this week."},
+		[3]string{"Talent <talent@unknown.example.com>", "Online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"}))
+}
