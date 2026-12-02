@@ -6,17 +6,17 @@ Port from: the old `close_rejected`, `close_bounced`, event creation, `pending`,
 
 **Blocked by:** 05 (Mail polling), 08 (Review queue and email)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A new `rejection` with a known firm picks the open application whose role is named in the mail, else the firm's only open application. Exactly one candidate is set to `closed:rejected <d Mon>`, and the mail is marked handled. A named role that is already closed, or two candidates, changes nothing. "not shortlisted" never counts as a rejection.
-- [ ] A `bounce` matches the addresses in the mail against `mailto:` applications. The first bounce at a firm sets `closed:email bounced`. The firm's second bounce sets `closed:founders on LinkedIn`.
-- [ ] A `progress` mail with a firm and a parsed date adds an event: INTERVIEW if "interview" is in the subject, else TEST. There is no duplicate for the same company and start.
-- [ ] `bpe mail pending` lists judgement classes (everything except sent, noise and ack), offers first. Each line is `id | class | firm (? if unknown) | sender | subject | thread | next step`. It prints `0` when empty. Next steps: offer means "tell the student now"; an unknown sender means "list it, log nothing"; progress with a date means `slot <start>`; a second bounce means "founders on LinkedIn"; otherwise the class default.
-- [ ] `bpe mail handled <id>...|--upto <date>`. `bpe mail show <id>` prints the line, the snippet and a Gmail message-id search link.
-- [ ] `bpe send email --reply <mail id>` needs an approved reply review. It sends from the account the mail arrived on, with the `Re:` subject, In-Reply-To and References. `A+B` attaches several CVs. No limits apply to replies.
-- [ ] Cold-email retry: allowed once, only when the firm's sole `mailto:` application is `closed:email bounced`, at most one send exists, and the new address differs.
-- [ ] Three bounces today refuse further email with a line telling the agent to stop and tell the student.
-- [ ] Tests feed fake mail through the fake mailbox and cover: "a rejection email closes the right application"; a named closed role and two candidates changing nothing; first and second bounce; no duplicate event from a reminder; no event without a date; the pending order and format; reply headers; the retry rule; the three-bounce stop.
+- [x] A new `rejection` with a known firm picks the open application whose role is named in the mail, else the firm's only open application. Exactly one candidate is set to `closed:rejected <d Mon>`, and the mail is marked handled. A named role that is already closed, or two candidates, changes nothing. "not shortlisted" never counts as a rejection.
+- [x] A `bounce` matches the addresses in the mail against `mailto:` applications. The first bounce at a firm sets `closed:email bounced`. The firm's second bounce sets `closed:founders on LinkedIn`.
+- [x] A `progress` mail with a firm and a parsed date adds an event: INTERVIEW if "interview" is in the subject, else TEST. There is no duplicate for the same company and start.
+- [x] `bpe mail pending` lists judgement classes (everything except sent, noise and ack), offers first. Each line is `id | class | firm (? if unknown) | sender | subject | thread | next step`. It prints `0` when empty. Next steps: offer means "tell the student now"; an unknown sender means "list it, log nothing"; progress with a date means `slot <start>`; a second bounce means "founders on LinkedIn"; otherwise the class default.
+- [x] `bpe mail handled <id>...|--upto <date>`. `bpe mail show <id>` prints the line, the snippet and a Gmail message-id search link.
+- [x] `bpe send email --reply <mail id>` needs an approved reply review. It sends from the account the mail arrived on, with the `Re:` subject, In-Reply-To and References. `A+B` attaches several CVs. No limits apply to replies.
+- [x] Cold-email retry: allowed once, only when the firm's sole `mailto:` application is `closed:email bounced`, at most one send exists, and the new address differs.
+- [x] Three bounces today refuse further email with a line telling the agent to stop and tell the student.
+- [x] Tests feed fake mail through the fake mailbox and cover: "a rejection email closes the right application"; a named closed role and two candidates changing nothing; first and second bounce; no duplicate event from a reminder; no event without a date; the pending order and format; reply headers; the retry rule; the three-bounce stop.
 
 ## Examples
 
@@ -107,3 +107,38 @@ Every mail arrives through `bpe mail poll` from the fake mailbox; only mail new 
 - Date and Message-ID headers on the reply (the SMTP server adds them).
 
 ## Comments
+
+### 2026-12-02: done
+
+Built on branch `09-mail-actions`, with every Examples row tested through `run`.
+
+What was built:
+
+- **Mail actions on poll.** A rejection closes the one matching open application. A bounce closes the matching cold email; a second bounce at the firm becomes "founders on LinkedIn". A dated test or interview mail becomes an event.
+- **Commands.** `bpe mail pending`, `bpe mail handled` and `bpe mail show`.
+- **Replies.** `bpe send email <id> --reply <mail id> [--dry-run]` sends in the mail's thread, from the account the mail came in on. It attaches any number of CVs and no limit applies to it.
+- **Cold email.** It allows one retry after a bounce, and stops after three bounces in a day.
+- **Mailer.** `channel/email.Message` now takes an In-Reply-To and zero or more attachments.
+
+Differences from the port source (the ticket was followed):
+
+- Mail ids are `<emails field>:<uid>` (Q1).
+- The firm column shows `?` for firm news with no firm, and `-` for bounce, linkedin and placecom (Q3).
+- The pending step shows the start that was stored when the mail was sorted, rather than re-reading the mail.
+- The three-bounce stop counts mail classed `bounce` on the offcampus address since midnight in the profile's zone. The port counted mailer-daemon senders.
+- The `mail show` line uses the port's format, which the ticket left open.
+- A reply prints `review N sent in thread <mail id>` and logs its result as `sent`, the same as a cold email.
+
+Decisions:
+
+- An offer from an unknown firm shows `?`, and its step stays `OFFER: tell the student now`. The offer outranks the unknown-sender rule.
+- The fake mail servers in the tests now share one trusted certificate pool, so a test can run IMAP and SMTP together.
+
+Open questions from the review. None of these inputs is in the Examples table:
+
+1. **`mail handled --upto <date>` uses UTC.** It compares the stored UTC date with the bare date. A mail sent at 03:00 IST on 11 Jan (21:30 UTC on 10 Jan) therefore counts as before 11 Jan. Should the day be read in the profile's zone, as R7 and S1 do?
+2. **Rejections ignore firm aliases.** A rejection matches applications by exact firm name, ignoring case, whereas bounces use the firm sets (B3). Should a rejection also find an application logged under an alias?
+3. **Failed actions are not retried.** If an action fails during a poll, the rest of that batch is stored but never acted on, and a later poll does not retry them because they are no longer new. Should a failed action be logged, or retried?
+4. **Sends keep spaces in the password.** `mail poll` strips spaces from `MAIL_PASSWORD_*`, since Google shows it in groups of four. The cold-email send (from ticket 08) and the reply send do not. Should they strip spaces too?
+5. **The step for a "not shortlisted" rejection.** Such a mail stays pending with the default step `no single open application: close it by hand`. Should it get its own step?
+6. **A reply review with no address in who.** It is refused with `error: need an address in who`, and no test covers this case. Is that the wanted line?
