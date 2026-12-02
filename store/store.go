@@ -166,6 +166,12 @@ func HandleMail(path, account string, uid int) (int, error) {
 	return exec(path, "UPDATE messages SET handled = 1 WHERE handled = 0 AND account = ? AND uid = ?", account, uid)
 }
 
+// SetMailFirm names firm on the mail at account and uid.
+func SetMailFirm(path, account string, uid int, firm string) error {
+	_, err := exec(path, "UPDATE messages SET firm = ? WHERE account = ? AND uid = ?", firm, account, uid)
+	return err
+}
+
 // exec runs one write and returns how many rows it changed.
 func exec(path, query string, args ...any) (int, error) {
 	db, err := open(path)

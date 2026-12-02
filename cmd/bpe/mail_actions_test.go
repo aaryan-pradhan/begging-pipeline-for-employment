@@ -122,3 +122,43 @@ func TestARejectionIsDatedInTheProfilesZone(t *testing.T) {
 func TestARejectionWithNoDateIsDatedToday(t *testing.T) {
 	wantRows(t, "applications", rejectedAt(t, ""), "Acme · SDE · closed:rejected 15 Jan")
 }
+
+// bounce puts a delivery failure for address into the offcampus box as uid.
+func bounce(s *fakeIMAP, uid int, day, address string) {
+	s.add(offcampus, uid, day, "Mail Delivery Subsystem <mailer-daemon@mail.example.net>", "Delivery Status Notification (Failure)",
+		"Address not found. Your message wasn't delivered to "+address+" because the address couldn't be found.")
+}
+
+func TestTheFirstBounceClosesTheColdEmail(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Acme", "Cold email", "mailto:ann@acme.example.com", "submitted")
+	bounce(s, 5, "2026-01-10", "ANN@acme.example.com")
+	bpe(w, "mail", "poll", "offcampus")
+	wantRows(t, "applications", statuses(t, w), "Acme · Cold email · closed:email bounced")
+	wantRows(t, "messages", query(t, w, "SELECT class, coalesce(firm, '-'), handled FROM messages"), "bounce | - | 0")
+}
+
+func TestTheFirmsSecondBounceSendsItToLinkedIn(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Example Capital", "Cold email", "mailto:ann@ecap.example.com", "submitted")
+	bounce(s, 5, "2026-01-10", "ann@ecap.example.com")
+	bpe(w, "mail", "poll", "offcampus")
+	apply(t, w, "ECap", "Cold email", "mailto:bo@ecap.example.com", "submitted") // firms.md: ECap is Example Capital
+	bounce(s, 6, "2026-01-11", "bo@ecap.example.com")
+	bpe(w, "mail", "poll", "offcampus")
+	wantRows(t, "applications", statuses(t, w), "Example Capital · Cold email · closed:email bounced", "ECap · Cold email · closed:founders on LinkedIn")
+	wantRows(t, "messages", query(t, w, "SELECT uid, coalesce(firm, '-') FROM messages ORDER BY uid"), "5 | -", "6 | ECap")
+}
+
+func TestABounceForNoOpenColdEmailChangesNothing(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Acme", "Cold email", "mailto:ann@acme.example.com", "closed:email bounced")
+	apply(t, w, "Acme", "SDE", "https://jobs.example.com/1", "submitted")
+	bounce(s, 5, "2026-01-10", "ann@acme.example.com")
+	bounce(s, 6, "2026-01-10", "nobody@acme.example.com")
+	bpe(w, "mail", "poll", "offcampus")
+	wantRows(t, "applications", statuses(t, w), "Acme · Cold email · closed:email bounced", "Acme · SDE · submitted")
+}

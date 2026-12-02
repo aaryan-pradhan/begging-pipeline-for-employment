@@ -10,10 +10,54 @@ import (
 )
 
 // act updates the tracker after a poll stores new mail m: a rejection
-// closes the application it is about.
+// closes the application it is about, a bounce the cold email.
 func (srt *sorter) act(db string, m store.Message) error {
-	if m.Class == "rejection" && m.Firm != "" {
+	switch {
+	case m.Class == "rejection" && m.Firm != "":
 		return srt.closeRejected(db, m)
+	case m.Class == "bounce":
+		return srt.closeBounced(db, m)
+	}
+	return nil
+}
+
+var emailAddress = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)
+
+// closeBounced closes the open cold email to each address bounce m names:
+// as "email bounced" the first time at its firm, which allows one retry,
+// and as "founders on LinkedIn" the second, naming the firm on the mail.
+func (srt *sorter) closeBounced(db string, m store.Message) error {
+	var fs *firmSets
+	for _, addr := range slices.Compact(slices.Sorted(slices.Values(emailAddress.FindAllString(strings.ToLower(m.Subject+" "+m.Snippet), -1)))) {
+		apps, err := store.Applications(db)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(apps, func(a store.Application) bool {
+			return a.Channel == "off" && a.Status == "submitted" && strings.EqualFold(a.URL, "mailto:"+addr)
+		})
+		if i < 0 {
+			continue
+		}
+		if fs == nil {
+			s, err := loadFirmSets(srt.w)
+			if err != nil {
+				return err
+			}
+			fs = &s
+		}
+		cold := apps[i]
+		again := slices.ContainsFunc(apps, func(a store.Application) bool { return a.Note == "email bounced" && fs.same(a.Firm, cold.Firm) })
+		note := "email bounced"
+		if again {
+			note = "founders on LinkedIn"
+			if err := store.SetMailFirm(db, m.Account, m.UID, cold.Firm); err != nil {
+				return err
+			}
+		}
+		if err := store.SetApplication(db, cold.ID, "closed", note); err != nil {
+			return err
+		}
 	}
 	return nil
 }
