@@ -170,7 +170,7 @@ func sendReply(w world, id, mailID string, dry bool) string {
 // address to today, or "": already cold-emailed (an application to a
 // mailto: url, or any email send, failed included, aliases counting),
 // past the new-firm cap (unless the firm was reached before), or past
-// the email cap. One retry is allowed: when the firm's only mailto:
+// the email cap, or 3 bounces today. One retry is allowed: when the firm's only mailto:
 // application bounced, at most one email went out, and to is new.
 func emailRefusals(w world, db, firm, to string) string {
 	fs, err := loadFirmSets(w)
@@ -186,6 +186,19 @@ func emailRefusals(w world, db, firm, to string) string {
 		return "error: " + err.Error()
 	}
 	used, limit, err := limitsUsed(w, db)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	d, err := details(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	loc, err := zone(d)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	now := w.Now().In(loc)
+	bounces, err := store.Bounces(db, d["emails.offcampus"], time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).UTC().Format(time.RFC3339))
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -207,6 +220,9 @@ func emailRefusals(w world, db, firm, to string) string {
 	}
 	if used["email"] >= limit["email"] {
 		out = append(out, fmt.Sprintf("error: email cap reached: %d/%d", used["email"], limit["email"]))
+	}
+	if bounces >= 3 { // the address list is bad, or the account is being flagged
+		out = append(out, fmt.Sprintf("error: %d bounces today: stop and tell the student", bounces))
 	}
 	return strings.Join(out, "\n")
 }

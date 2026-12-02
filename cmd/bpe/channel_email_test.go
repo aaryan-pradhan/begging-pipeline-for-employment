@@ -412,3 +412,35 @@ func TestSendEmailRefusesARetryAfterTwoSendsEvenAFailedOne(t *testing.T) {
 	bounced(t, w, []string{"mailto:bo@zeta.example.com"}, "sent", "failed: 421 try later")
 	want(t, w, "error: already cold-emailed Zeta Capital: mailto:bo@zeta.example.com", 1, "send", "email", "1", "--dry-run")
 }
+
+// bouncesOn gives emailWorld's inbox one bounce on each of days.
+func bouncesOn(t *testing.T, w *world, days ...string) {
+	t.Helper()
+	d, _ := os.ReadFile(filepath.Join(w.Profile, "details.toml"))
+	write(t, *w, "details.toml", strings.Replace(string(d), "[emails]", "mail_since = \"2026-01-01\"\n\n[emails]", 1))
+	rules, _ := os.ReadFile(filepath.Join("..", "..", "example-profile", "mail-rules.md"))
+	write(t, *w, "mail-rules.md", string(rules))
+	s := newFakeIMAP(t, w)
+	for i, day := range days {
+		bounce(s, 20+i, day, "nobody@acme.example.com")
+	}
+	if out, code := bpe(*w, "mail", "poll", "offcampus"); code != 0 {
+		t.Fatalf("poll: %q", out)
+	}
+}
+
+func TestSendEmailStopsAfterThreeBouncesToday(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bouncesOn(t, &w, "2026-01-15", "2026-01-15", "2026-01-15")
+	bpe(w, "caps", "email", "0")
+	want(t, w, `error: email cap reached: 0/0
+error: 3 bounces today: stop and tell the student`, 1, "send", "email", "1", "--dry-run")
+}
+
+func TestSendEmailCountsOnlyTodaysBounces(t *testing.T) {
+	w := emailWorld(t, "Asha Rao")
+	bouncesOn(t, &w, "2026-01-14", "2026-01-15", "2026-01-15")
+	if out, code := bpe(w, "send", "email", "1", "--dry-run"); code != 0 || !strings.HasPrefix(out, "would send:") {
+		t.Fatalf("got %q (exit %d)", out, code)
+	}
+}

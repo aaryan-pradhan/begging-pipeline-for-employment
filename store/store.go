@@ -181,6 +181,12 @@ func HandleMailBefore(path, day string) (int, error) {
 	return exec(path, "UPDATE messages SET handled = 1 WHERE handled = 0 AND date < ?", day)
 }
 
+// Bounces is how many bounces came in on account since a UTC RFC3339 time.
+func Bounces(path, account, since string) (int, error) {
+	ms, err := messages(path, "class = 'bounce' AND account = ? AND date >= ?", account, since)
+	return len(ms), err
+}
+
 // messages is the stored mail matching where.
 func messages(path, where string, args ...any) ([]Message, error) {
 	db, err := open(path)
