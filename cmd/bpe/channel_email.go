@@ -170,8 +170,9 @@ func sendReply(w world, id, mailID string, dry bool) string {
 // address to today, or "": already cold-emailed (an application to a
 // mailto: url, or any email send, failed included, aliases counting),
 // past the new-firm cap (unless the firm was reached before), or past
-// the email cap, or 3 bounces today. One retry is allowed: when the firm's only mailto:
-// application bounced, at most one email went out, and to is new.
+// the email cap, or 3 bounces today. One retry is allowed: when the
+// firm's only mailto: application bounced, at most one email went out,
+// and to is new.
 func emailRefusals(w world, db, firm, to string) string {
 	fs, err := loadFirmSets(w)
 	if err != nil {
