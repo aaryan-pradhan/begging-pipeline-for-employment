@@ -19,6 +19,7 @@ var schema string
 // carries one after a ':'. Channel is "campus" or "off"; AddApplication
 // always writes "off".
 type Application struct {
+	ID                                                              int
 	Date, Firm, Role, City, URL, CV, Status, Note, Remarks, Channel string
 }
 
@@ -46,15 +47,15 @@ func AddApplication(path string, a Application) error {
 	return err
 }
 
-// Applications is every logged application's firm, role, url, channel,
-// status and note.
+// Applications is every logged application's id, firm, role, url,
+// channel, status and note.
 func Applications(path string) ([]Application, error) {
 	db, err := open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query("SELECT firm, coalesce(role, ''), coalesce(url, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
+	rows, err := db.Query("SELECT id, firm, coalesce(role, ''), coalesce(url, ''), channel, status, coalesce(note, '') FROM applications ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -62,12 +63,18 @@ func Applications(path string) ([]Application, error) {
 	var out []Application
 	for rows.Next() {
 		var a Application
-		if err := rows.Scan(&a.Firm, &a.Role, &a.URL, &a.Channel, &a.Status, &a.Note); err != nil {
+		if err := rows.Scan(&a.ID, &a.Firm, &a.Role, &a.URL, &a.Channel, &a.Status, &a.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// SetApplication sets application id's status and note ("" for none).
+func SetApplication(path string, id int, status, note string) error {
+	_, err := exec(path, "UPDATE applications SET status = ?, note = ? WHERE id = ?", status, null(note), id)
+	return err
 }
 
 // Init creates the database at path with its tables, or leaves it as it is.
@@ -92,10 +99,11 @@ func open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Message is one polled mail. Empty strings are stored as NULL.
+// Message is one polled mail. Empty strings are stored as NULL. Account
+// is the address it came in on.
 type Message struct {
-	UID                                                                              int
-	Thread, MessageID, InReplyTo, Sender, Subject, Snippet, Date, Class, Firm, Start string
+	UID                                                                                       int
+	Account, Thread, MessageID, InReplyTo, Sender, Subject, Snippet, Date, Class, Firm, Start string
 }
 
 // Mailbox is what the database remembers of one address's mailbox: its
@@ -115,40 +123,62 @@ func Mailbox(path, address string) (validity string, lastUID int, err error) {
 
 // AddMessages stores one batch of one address's mail and its mailbox's
 // UIDVALIDITY, advancing its last UID, all or nothing. A message already
-// stored is re-sorted unless it was handled. It returns how many were new.
-func AddMessages(path, address, validity string, ms []Message) (int, error) {
+// stored is re-sorted unless it was handled. It returns the new ones.
+func AddMessages(path, address, validity string, ms []Message) ([]Message, error) {
 	db, err := open(path)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
-	last, added := 0, 0
+	last, added := 0, []Message(nil)
 	for _, m := range ms {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO messages (account, uid, thread_id, message_id, in_reply_to, sender, subject, snippet, date, class, firm, start)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, address, m.UID, null(m.Thread), null(m.MessageID), null(m.InReplyTo),
 			null(m.Sender), null(m.Subject), null(m.Snippet), null(m.Date), m.Class, null(m.Firm), null(m.Start))
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
-			added++
+			m.Account = address
+			added = append(added, m)
 		} else if _, err := tx.Exec("UPDATE messages SET class = ?, firm = ?, start = ? WHERE account = ? AND uid = ? AND handled = 0",
 			m.Class, null(m.Firm), null(m.Start), address, m.UID); err != nil {
-			return 0, err
+			return nil, err
 		}
 		last = max(last, m.UID)
 	}
 	if _, err := tx.Exec(`INSERT INTO mailboxes (account, uidvalidity, last_uid) VALUES (?, ?, ?)
 		ON CONFLICT (account) DO UPDATE SET uidvalidity = excluded.uidvalidity, last_uid = max(last_uid, excluded.last_uid)`,
 		address, validity, last); err != nil {
-		return 0, err
+		return nil, err
 	}
 	return added, tx.Commit()
+}
+
+// HandleMail marks the unhandled mail at account and uid handled, and
+// says how many it marked: 0 or 1.
+func HandleMail(path, account string, uid int) (int, error) {
+	return exec(path, "UPDATE messages SET handled = 1 WHERE handled = 0 AND account = ? AND uid = ?", account, uid)
+}
+
+// exec runs one write and returns how many rows it changed.
+func exec(path, query string, args ...any) (int, error) {
+	db, err := open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	res, err := db.Exec(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // Firms is every firm logged in applications, one spelling per firm
