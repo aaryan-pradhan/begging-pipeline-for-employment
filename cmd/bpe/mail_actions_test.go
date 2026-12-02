@@ -323,3 +323,11 @@ func TestShowPrintsTheMailAndAGmailLink(t *testing.T) {
 		t.Fatalf("unknown id: %q exit %d", out, code)
 	}
 }
+
+func TestPendingShowsAQuestionMarkForAnOfferFromAnUnknownFirm(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	s.add(offcampus, 1, "2026-01-12", "HR <hr@unknown.example.com>", "Offer letter", "We are pleased to offer you the role.")
+	bpe(w, "mail", "poll", "offcampus")
+	want(t, w, "offcampus:1 | offer | ? | HR <hr@unknown.example.com> | Offer letter | thread 1800001 | OFFER: tell the student now", 0, "mail", "pending")
+}

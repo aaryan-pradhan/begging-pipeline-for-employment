@@ -143,11 +143,14 @@ func mailPending(w world) string {
 	var out []string
 	for _, m := range ms {
 		firm, step := cmp.Or(m.Firm, "-"), nextStep[m.Class]
+		if m.Firm == "" && slices.Contains(firmNews, m.Class) {
+			firm = "?"
+		}
 		switch {
 		case m.Class == "offer":
 			step = "OFFER: tell the student now"
 		case slices.Contains(firmNews, m.Class) && m.Firm == "":
-			firm, step = "?", "unknown sender: list it, log nothing"
+			step = "unknown sender: list it, log nothing"
 		case m.Start != "":
 			step = "slot " + m.Start
 		case m.Class == "bounce" && m.Firm != "":
