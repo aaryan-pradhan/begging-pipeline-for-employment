@@ -73,7 +73,8 @@ var claim = regexp.MustCompile(`\d[\d,.]*\d%?|\d%`)
 
 // cvFacts is the extracted text of CV variant cv (a PDF's name in
 // profile/cv/ without .pdf; "A+B" names several), or of every variant
-// when cv is "", and whether any PDF matched. A PDF without its text is an error.
+// when cv is "", and whether any PDF matched. A PDF without its text
+// is an error.
 // ponytail: cv must be the file's exact stem ("CV_Quant", not "cv_quant.pdf"); fold case and .pdf if that trips the agent.
 func cvFacts(profile, cv string) (string, bool, error) {
 	var b strings.Builder

@@ -22,6 +22,7 @@ func statuses(t *testing.T, w world) []string {
 	return query(t, w, "SELECT firm || ' · ' || role || ' · ' || status || coalesce(':' || note, '') FROM applications ORDER BY id")
 }
 
+// wantRows fails unless got is want, row for row; what names the rows.
 func wantRows(t *testing.T, what string, got []string, want ...string) {
 	t.Helper()
 	if !slices.Equal(got, want) {
