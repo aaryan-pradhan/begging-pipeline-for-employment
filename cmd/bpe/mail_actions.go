@@ -1,8 +1,12 @@
 package main
 
 import (
+	"cmp"
+	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,4 +112,61 @@ func (srt *sorter) closeRejected(db string, m store.Message) error {
 	}
 	_, err = store.HandleMail(db, m.Account, m.UID)
 	return err
+}
+
+// firmNews are the classes about one firm's hiring: one with no firm is
+// from a sender nobody logged.
+var firmNews = []string{"rejection", "progress", "offer", "human-asks"}
+
+// nextStep is each judgement class's default next step.
+var nextStep = map[string]string{
+	"human-asks": "draft a reply in its thread",
+	"linkedin":   "run the LinkedIn reply flow",
+	"placecom":   "run the on-campus sync",
+	"bounce":     "retry another published address",
+	"rejection":  "no single open application: close it by hand",
+	"progress":   "no date found: read it",
+}
+
+// mailPending lists the unhandled mail that needs the student, offers
+// first: id | class | firm | sender | subject | thread | next step, or 0.
+func mailPending(w world) string {
+	d, err := details(w.Profile)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	ms, err := store.PendingMail(filepath.Join(w.Profile, "bpe.db"), append([]string{"bounce", "linkedin", "placecom"}, firmNews...))
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	var out []string
+	for _, m := range ms {
+		firm, step := cmp.Or(m.Firm, "-"), nextStep[m.Class]
+		switch {
+		case m.Class == "offer":
+			step = "OFFER: tell the student now"
+		case slices.Contains(firmNews, m.Class) && m.Firm == "":
+			firm, step = "?", "unknown sender: list it, log nothing"
+		case m.Start != "":
+			step = "slot " + m.Start
+		case m.Class == "bounce" && m.Firm != "":
+			step = "founders on LinkedIn: /apply-referral"
+		}
+		out = append(out, strings.Join([]string{mailID(d, m), m.Class, firm, m.Sender, m.Subject, "thread " + m.Thread, step}, " | "))
+	}
+	if out == nil {
+		return "0"
+	}
+	return strings.Join(out, "\n")
+}
+
+// mailID names mail m as <emails field>:<uid>, the first field that holds
+// its address, or <address>:<uid> when none does.
+func mailID(d map[string]string, m store.Message) string {
+	for _, k := range slices.Sorted(maps.Keys(d)) {
+		if f, ok := strings.CutPrefix(k, "emails."); ok && d[k] == m.Account {
+			return f + ":" + strconv.Itoa(m.UID)
+		}
+	}
+	return m.Account + ":" + strconv.Itoa(m.UID)
 }

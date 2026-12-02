@@ -39,6 +39,9 @@ func TestARejectionEmailClosesTheRightApplication(t *testing.T) {
 	bpe(w, "mail", "poll", "offcampus")
 	wantRows(t, "applications", statuses(t, w), "Acme · SDE · closed:rejected 10 Jan")
 	wantRows(t, "messages", query(t, w, "SELECT class, handled FROM messages"), "rejection | 1")
+	if out, _ := bpe(w, "mail", "pending"); out != "0\n" {
+		t.Fatalf("pending: %q, want 0", out)
+	}
 }
 
 // rejectedBy polls one mail from Acme, sent at 10:00 IST on 10 Jan, into a
@@ -150,6 +153,11 @@ func TestTheFirmsSecondBounceSendsItToLinkedIn(t *testing.T) {
 	bpe(w, "mail", "poll", "offcampus")
 	wantRows(t, "applications", statuses(t, w), "Example Capital · Cold email · closed:email bounced", "ECap · Cold email · closed:founders on LinkedIn")
 	wantRows(t, "messages", query(t, w, "SELECT uid, coalesce(firm, '-') FROM messages ORDER BY uid"), "5 | -", "6 | ECap")
+	out, _ := bpe(w, "mail", "pending")
+	if steps := strings.Split(strings.TrimSpace(out), "\n"); len(steps) != 2 ||
+		!strings.HasSuffix(steps[0], "| retry another published address") || !strings.HasSuffix(steps[1], " | ECap | Mail Delivery Subsystem <mailer-daemon@mail.example.net> | Delivery Status Notification (Failure) | thread 1800006 | founders on LinkedIn: /apply-referral") {
+		t.Fatalf("pending:\n%s", out)
+	}
 }
 
 func TestABounceForNoOpenColdEmailChangesNothing(t *testing.T) {
@@ -201,4 +209,51 @@ func TestNoEventWithoutADateOrAFirm(t *testing.T) {
 	wantRows(t, "events", events(t,
 		[3]string{acmeTalent, "Acme online assessment", "Please take it this week."},
 		[3]string{"Talent <talent@unknown.example.com>", "Online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"}))
+}
+
+func TestPendingListsMailThatNeedsTheStudentOffersFirst(t *testing.T) {
+	w := exampleWorld(t)
+	s := newFakeIMAP(t, &w)
+	apply(t, w, "Acme", "SDE", "https://jobs.example.com/1", "submitted")
+	apply(t, w, "Acme", "Analyst", "https://jobs.example.com/2", "submitted")
+	apply(t, w, "Kayak", "SDE", "https://jobs.example.com/3", "submitted")
+	for _, m := range []struct {
+		uid                      int
+		day, from, subject, body string
+	}{
+		{1, "2026-01-08", "Acme Careers <careers@acme.example.com>", "Your application", rejectionText}, // two open Acme roles
+		{2, "2026-01-12", "HR <hr@acme.example.com>", "Offer letter", "We are pleased to offer you the role."},
+		{3, "2026-01-09", acmeTalent, "Acme interview", "Your interview is on 15 Jan 2026 at 10:00 AM IST."},
+		{4, "2026-01-10", acmeTalent, "Acme online assessment invitation", "Please complete it."},
+		{5, "2026-01-10", "Dee Park <dee@startup.example.com>", "Quick question", "Are you free for a call?"},
+		{6, "2026-01-11", "Ann Lee <ann@acme.example.com>", "Re: Referral", "Sure, send me your CV."},
+		{7, "2026-01-11", "Jane Doe via LinkedIn <messaging@linkedin.example.com>", "Jane just messaged you", "Hi Asha!"},
+		{8, "2026-01-11", "Placement Cell <placement-cell@college.example.org>", "Shortlist for Acme interviews", "See the list."},
+		{9, "2026-01-11", "Mail Delivery Subsystem <mailer-daemon@mail.example.net>", "Delivery Status Notification (Failure)", "Address not found."},
+		{10, "2026-01-11", "Talent <talent@unknown.example.com>", "Your application", rejectionText},
+		{11, "2026-01-11", "Talent <talent@unknown.example.com>", "Online assessment", "Test start: 16 Jan 2026, 05:00 PM IST"},
+		{12, "2026-01-11", "Asha Rao <asha.rao@example.com>", "Application for SDE", "Please find my CV attached."},
+		{13, "2026-01-11", "Kaggle <news@kaggle.example.com>", "Competition launch", "Join now."},
+		{14, "2026-01-11", "Acme Careers <careers@acme.example.com>", "Application received", "We will review it."},
+		{15, "2026-01-11", "Kayak Careers <careers@kayak.example.com>", "Your application", rejectionText}, // closes Kayak, so handled
+	} {
+		s.add(offcampus, m.uid, m.day, m.from, m.subject, m.body)
+	}
+	bpe(w, "mail", "poll", "offcampus")
+	out, code := bpe(w, "mail", "pending")
+	wantRows(t, "pending", strings.Split(strings.TrimSpace(out), "\n"),
+		"offcampus:2 | offer | Acme | HR <hr@acme.example.com> | Offer letter | thread 1800002 | OFFER: tell the student now",
+		"offcampus:1 | rejection | Acme | Acme Careers <careers@acme.example.com> | Your application | thread 1800001 | no single open application: close it by hand",
+		"offcampus:3 | progress | Acme | Acme Talent <talent@acme.example.com> | Acme interview | thread 1800003 | slot 2026-01-15T10:00",
+		"offcampus:4 | progress | Acme | Acme Talent <talent@acme.example.com> | Acme online assessment invitation | thread 1800004 | no date found: read it",
+		"offcampus:5 | human-asks | ? | Dee Park <dee@startup.example.com> | Quick question | thread 1800005 | unknown sender: list it, log nothing",
+		"offcampus:6 | human-asks | Acme | Ann Lee <ann@acme.example.com> | Re: Referral | thread 1800006 | draft a reply in its thread",
+		"offcampus:7 | linkedin | - | Jane Doe via LinkedIn <messaging@linkedin.example.com> | Jane just messaged you | thread 1800007 | run the LinkedIn reply flow",
+		"offcampus:8 | placecom | - | Placement Cell <placement-cell@college.example.org> | Shortlist for Acme interviews | thread 1800008 | run the on-campus sync",
+		"offcampus:9 | bounce | - | Mail Delivery Subsystem <mailer-daemon@mail.example.net> | Delivery Status Notification (Failure) | thread 1800009 | retry another published address",
+		"offcampus:10 | rejection | ? | Talent <talent@unknown.example.com> | Your application | thread 1800010 | unknown sender: list it, log nothing",
+		"offcampus:11 | progress | ? | Talent <talent@unknown.example.com> | Online assessment | thread 1800011 | unknown sender: list it, log nothing")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 }

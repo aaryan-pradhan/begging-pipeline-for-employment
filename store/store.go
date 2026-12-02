@@ -160,6 +160,36 @@ func AddMessages(path, address, validity string, ms []Message) ([]Message, error
 	return added, tx.Commit()
 }
 
+// PendingMail is the unhandled mail of the given classes, offers first,
+// then oldest first.
+func PendingMail(path string, classes []string) ([]Message, error) {
+	return messages(path, "handled = 0 AND class IN (?"+strings.Repeat(", ?", len(classes)-1)+") ORDER BY class = 'offer' DESC, date, account, uid", anys(classes)...)
+}
+
+// messages is the stored mail matching where.
+func messages(path, where string, args ...any) ([]Message, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT account, uid, coalesce(thread_id, ''), coalesce(message_id, ''), coalesce(in_reply_to, ''), coalesce(sender, ''),
+		coalesce(subject, ''), coalesce(snippet, ''), coalesce(date, ''), class, coalesce(firm, ''), coalesce(start, '') FROM messages WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.Account, &m.UID, &m.Thread, &m.MessageID, &m.InReplyTo, &m.Sender, &m.Subject, &m.Snippet, &m.Date, &m.Class, &m.Firm, &m.Start); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // HandleMail marks the unhandled mail at account and uid handled, and
 // says how many it marked: 0 or 1.
 func HandleMail(path, account string, uid int) (int, error) {
